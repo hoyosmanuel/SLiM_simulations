@@ -243,7 +243,7 @@ En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque alg
 .. code-block:: bash
 
   #!/bin/bash
-  #SBATCH --job-name=TEs
+  #SBATCH --job-name=tbls
   #SBATCH --output=%x.%j.out
   #SBATCH --error=%x.%j.err
   #SBATCH --partition=nocona
