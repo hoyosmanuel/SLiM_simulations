@@ -3,6 +3,13 @@ II. Forward Simulation of a Large Population Undergoing a Three-Way Equal Split
 
 Here we simulate a large population that undergoes an initial phase of growth, reaches a plateau, and remains stable for a period of time. Subsequently, due to an assumed ecological crisis (not explicitly modeled), the census size briefly declines. After this reduction, the population splits into three subpopulations of equal size with no gene flow among them. This represents a scenario of allopatric (vicariant) speciation resulting in a three-way split.
 
+
+1) create the simulation
+
+.. code-block:: bash
+
+    nano threeway.slim
+
 .. code-block:: SLiM
 
   
@@ -83,7 +90,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
   	
   	print("Generation: " + sim.cycle + ", ANCESTOR GENESIS MOMENT" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
   	
-  	file = "/Users/manuelhoyos/Library/CloudStorage/OneDrive-TexasTechUniversity/Documents/PhD/1. MY PROJECT/PROJECT/1. PROJECT_1/SLiM/cowboyjunkies.txt";
+  	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/E.txt";
   	string = paste(sim.cycle,
   		p1.individualCount,
   		Ne_p1,
@@ -143,7 +150,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
   	//Print to console to verify this is working
   	print("Generation: " + sim.cycle + ", ANCESTOR GROWTH PHASE" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
   	
-  	file = "/Users/manuelhoyos/Library/CloudStorage/OneDrive-TexasTechUniversity/Documents/PhD/1. MY PROJECT/PROJECT/1. PROJECT_1/SLiM/cowboyjunkies.txt";
+  	file = "/Users/manuelhoyos/Library/CloudStorage/OneDrive-TexasTechUniversity/Documents/PhD/1. MY PROJECT/PROJECT/1. PROJECT_1/SLiM/ENE_22.txt";
   	
   	if (sim.cycle == 1) {
   		headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -1059,4 +1066,16 @@ Here we simulate a large population that undergoes an initial phase of growth, r
   	
   	return T;
   }
-  
+
+
+
+
+
+2) Rum the simulation
+
+
+  .. code-block:: bash
+
+export PATH=/lustre/work/mhoyosro/software/SLiM-master/build/:${PATH}
+OUTPUT_DIR=/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output
+slim threeway.slim
