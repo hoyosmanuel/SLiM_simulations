@@ -150,7 +150,6 @@ Es mas práctico hacer una sola tabla con los datos así que vamos a usar python
   conda activate biopython
   ipython
 
-  #Ahora si trabajamos
   import pandas as pd
   import matplotlib.pyplot as plt
   import glob
@@ -159,23 +158,65 @@ Es mas práctico hacer una sola tabla con los datos así que vamos a usar python
   files = sorted(glob.glob("DEC_3_rep*.txt"))
   populations = ["Ne_p1", "Ne_p2", "Ne_p3", "Ne_p4"]
   
+  # style
+  plt.style.use("default")
+  plt.rcParams.update({
+      "figure.dpi": 120,
+      "savefig.dpi": 600,
+      "font.size": 11,
+      "axes.labelsize": 12,
+      "axes.titlesize": 12,
+      "xtick.labelsize": 10,
+      "ytick.labelsize": 10,
+  })
+  
   for pop in populations:
-      plt.figure(figsize=(10, 6))
+      fig, ax = plt.subplots(figsize=(9, 5))
       all_vals = []
   
       for f in files:
           df = pd.read_csv(f, sep="\t")
-          plt.plot(df["Generation"], df[pop], alpha=0.15)
-          all_vals.append(df[pop].values)
+          generation = df["Generation"].values
+          y = df[pop].values
+  
+          # réplicas: gris más definido
+          ax.plot(
+              generation,
+              y,
+              color="0.6",      # Grey color mild
+              alpha=0.25,       # visibility
+              linewidth=0.7
+          )
+  
+          all_vals.append(y)
   
       all_vals = np.array(all_vals)
       mean_vals = all_vals.mean(axis=0)
   
-      plt.plot(df["Generation"], mean_vals, linewidth=2)
+      # MEAN: color black 
+      ax.plot(
+          generation,
+          mean_vals,
+          color="black",
+          linewidth=2
+      )
   
-      plt.xlabel("Generation")
-      plt.ylabel(pop)
-      plt.title(f"All replicates + mean - {pop}")
+      # Details in the stetic
+      ax.set_xlabel("Generation")
+      ax.set_ylabel(r"$N_e$")
+      ax.set_title(pop)
+  
+      # No borders
+      ax.spines["top"].set_visible(False)
+      ax.spines["right"].set_visible(False)
+  
+      # white background
+      ax.set_facecolor("white")
+  
+      # grid 
+      ax.grid(axis="y", color="0.9", linewidth=0.7)
+  
       plt.tight_layout()
-      plt.savefig(f"{pop}_all_replicates_mean.png", dpi=300)
+      plt.savefig(f"{pop}_all_replicates_mean.png")
       plt.close()
+      
