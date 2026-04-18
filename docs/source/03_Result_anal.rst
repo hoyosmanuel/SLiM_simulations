@@ -312,6 +312,10 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 
 .. code-block:: bash
 
+  nano merge.sh
+
+.. code-block:: bash
+
   #!/bin/bash
   #SBATCH --job-name=TEs
   #SBATCH --output=%x.%j.out
