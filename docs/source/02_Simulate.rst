@@ -5,10 +5,11 @@ Here we simulate a large population that undergoes an initial phase of growth, r
 
 
 1) create the simulation
+------------------------
 
 .. code-block:: bash
 
-    nano threeway.slim
+    nano ENE_22.slim
 
 .. code-block:: SLiM
 
@@ -1072,10 +1073,24 @@ Here we simulate a large population that undergoes an initial phase of growth, r
 
 
 2) Rum the simulation
-
+------------------------
 
   .. code-block:: bash
 
-export PATH=/lustre/work/mhoyosro/software/SLiM-master/build/:${PATH}
-OUTPUT_DIR=/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output
-slim threeway.slim
+    nano run_ENE_22.sh
+
+  .. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=EN2slim
+    #SBATCH --output=%x.%j.out
+    #SBATCH --error=%x.%j.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM
+    export PATH=/lustre/work/mhoyosro/software/SLiM-master/build:${PATH}
+    OUTPUT_DIR=/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output
+    
+    slim ENE_22.slim
