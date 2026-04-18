@@ -158,6 +158,8 @@ Vamos a visualizar el Ne
   conda activate biopython
   ipython
 
+.. code-block:: python
+
   import pandas as pd
   import matplotlib.pyplot as plt
   import glob
