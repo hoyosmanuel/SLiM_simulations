@@ -138,8 +138,8 @@ En todos los archivos resultantes voy a reemplazar estos valores por el numero 0
   -e 's/p1.Ne=0/0/g' \
   DEC_3_rep*.txt
 
-3) Crear una sola tabla
---------------------------
+3) Visualizar los tamaños efectivos
+-----------------------------------
 
 Es mas práctico hacer una sola tabla con los datos así que vamos a usar python para eso
 
@@ -219,4 +219,7 @@ Es mas práctico hacer una sola tabla con los datos así que vamos a usar python
       plt.tight_layout()
       plt.savefig(f"{pop}_all_replicates_mean.png")
       plt.close()
-      
+
+
+3) Visualizar el cambio en TEs
+-----------------------------------
