@@ -113,7 +113,8 @@ a mi me salieron todos estos archivos:
 2) Limpiar los datos
 --------------------------
 
-En todos los archivos resultantes voy a reemplazar estos valores por el numero 0
+A) En todos los archivos resultantes voy a reemplazar estos valores por el numero 0
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. codel-block:: bash
 
@@ -137,6 +138,13 @@ En todos los archivos resultantes voy a reemplazar estos valores por el numero 0
   -e 's/p4.Ne=0/0/g' \
   -e 's/p1.Ne=0/0/g' \
   DEC_3_rep*.txt
+
+B) Eliminar el espacio que hay debajo del encabezado en cada archivo
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+for f in DEC_3_rep*.txt; do
+    awk 'NR==1{print; next} NF>0' "$f" > tmp && mv tmp "$f"
+done
 
 3) Visualizar los tamaños efectivos
 -----------------------------------
@@ -232,23 +240,10 @@ En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque alg
 
 .. code-block:: bash
 
-  #!/bin/bash
-  #SBATCH --job-name=TEs
-  #SBATCH --output=%x.%j.out
-  #SBATCH --error=%x.%j.err
-  #SBATCH --partition=nocona
-  #SBATCH --nodes=1
-  #SBATCH --ntasks=1
-
-  INPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs"
-  OUTPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts"
-  
-  mkdir -p "$OUTPUT_DIR"
-  
   for logfile in "$INPUT_DIR"/DC3slim_*.out
   do
-      base=$(basename "$logfile" .out)
-      outfile="$OUTPUT_DIR/${base}_counts.tsv"
+      rep=$(basename "$logfile" .out | sed 's/.*_//')
+      outfile="$OUTPUT_DIR/DEC_3_rep${rep}.counts.tsv"
   
       awk '
       BEGIN {
@@ -294,3 +289,12 @@ En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque alg
   
       echo "Done: $outfile"
   done
+
+
+
+5) ahora vamos a juntar datos de riqueza de TEs y de Ne por poblacion.
+----------------------------------------------------------------------
+
+A) Eliminar espacio debajo del 
+
+Lo primero es eliminar el espacio debajo del encabezado que hay
