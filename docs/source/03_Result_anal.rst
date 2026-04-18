@@ -141,7 +141,7 @@ En todos los archivos resultantes voy a reemplazar estos valores por el numero 0
 3) Visualizar los tamaños efectivos
 -----------------------------------
 
-Es mas práctico hacer una sola tabla con los datos así que vamos a usar python para eso
+Vamos a visualizar el Ne
 
 .. code-block:: python
 
@@ -221,5 +221,76 @@ Es mas práctico hacer una sola tabla con los datos así que vamos a usar python
       plt.close()
 
 
-3) Visualizar el cambio en TEs
------------------------------------
+4) ver como cambia la riqueza de TEs
+-------------------------------------
+
+En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque algunos se iran desactivando y ademasn cuando mueran individuos los tes se iran con ellos
+
+.. code-block:: bash
+
+  nano countTEs.sh
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=TEs
+  #SBATCH --output=%x.%j.out
+  #SBATCH --error=%x.%j.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+
+  INPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs"
+  OUTPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts"
+  
+  mkdir -p "$OUTPUT_DIR"
+  
+  for logfile in "$INPUT_DIR"/DC3slim_*.out
+  do
+      base=$(basename "$logfile" .out)
+      outfile="$OUTPUT_DIR/${base}_counts.tsv"
+  
+      awk '
+      BEGIN {
+          OFS="\t"
+          print "Generation","DNA_p1","DNA_p2","DNA_p3","DNA_p4","RNA_p1","RNA_p2","RNA_p3","RNA_p4"
+      }
+  
+      function flush_gen() {
+          if (gen != "") {
+              print gen, dna1+0, dna2+0, dna3+0, dna4+0, rna1+0, rna2+0, rna3+0, rna4+0
+          }
+      }
+  
+      {
+          if (match($0, /"Generation: [0-9]+/)) {
+              newgen = substr($0, RSTART + 13, RLENGTH - 13)
+  
+              if (gen == "") {
+                  gen = newgen
+              } else if (newgen != gen) {
+                  flush_gen()
+                  gen = newgen
+                  dna1=dna2=dna3=dna4=0
+                  rna1=rna2=rna3=rna4=0
+              }
+          }
+  
+          if ($0 ~ /DNA_TE_p1 at/) dna1++
+          if ($0 ~ /DNA_TE_p2 at/) dna2++
+          if ($0 ~ /DNA_TE_p3 at/) dna3++
+          if ($0 ~ /DNA_TE_p4 at/) dna4++
+  
+          if ($0 ~ /RNA_TE_p1 at/) rna1++
+          if ($0 ~ /RNA_TE_p2 at/) rna2++
+          if ($0 ~ /RNA_TE_p3 at/) rna3++
+          if ($0 ~ /RNA_TE_p4 at/) rna4++
+      }
+  
+      END {
+          flush_gen()
+      }
+      ' "$logfile" > "$outfile"
+  
+      echo "Done: $outfile"
+  done
