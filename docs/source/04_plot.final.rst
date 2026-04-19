@@ -13,11 +13,11 @@ IV. Vamos a dibujar entonces las cosas completas
   import matplotlib.pyplot as plt
   import glob
   import numpy as np
+  from matplotlib.lines import Line2D
   
   files = sorted(glob.glob("DEC_3_rep*.merged.tsv"))
   populations = ["p1", "p2", "p3", "p4"]
   
-  # style
   plt.style.use("default")
   plt.rcParams.update({
       "figure.dpi": 120,
@@ -29,14 +29,16 @@ IV. Vamos a dibujar entonces las cosas completas
       "ytick.labelsize": 10,
   })
   
-  # -----------------------------
-  # Get global max Ne and TE values
-  # -----------------------------
   global_ne_max = 0
   global_te_max = 0
+  global_xmin = np.inf
+  global_xmax = -np.inf
   
   for f in files:
       df = pd.read_csv(f, sep="\t")
+      global_xmin = min(global_xmin, df["Generation"].min())
+      global_xmax = max(global_xmax, df["Generation"].max())
+  
       for pop in populations:
           ne_col = f"Ne_{pop}"
           dna_col = f"DNA_{pop}"
@@ -49,16 +51,20 @@ IV. Vamos a dibujar entonces las cosas completas
               np.nanmax(df[rna_col].values)
           )
   
-  # -----------------------------
-  # Plot one figure per population
-  # -----------------------------
+  NE_YMAX = global_ne_max * 1.05
+  TE_YMAX = global_te_max * 1.05
+  
   for pop in populations:
       ne_col = f"Ne_{pop}"
       dna_col = f"DNA_{pop}"
       rna_col = f"RNA_{pop}"
   
-      fig, ax1 = plt.subplots(figsize=(9, 5))
-      ax2 = ax1.twinx()
+      fig, (ax1, ax2) = plt.subplots(
+          2, 1,
+          figsize=(9, 7),
+          sharex=True,
+          constrained_layout=True
+      )
   
       all_ne = []
       all_dna = []
@@ -72,7 +78,6 @@ IV. Vamos a dibujar entonces las cosas completas
           dna_vals = df[dna_col].values
           rna_vals = df[rna_col].values
   
-          # Replicates for Ne
           ax1.plot(
               generation,
               ne_vals,
@@ -81,7 +86,6 @@ IV. Vamos a dibujar entonces las cosas completas
               linewidth=0.6
           )
   
-          # Replicates for TE type 1 (DNA) -> pink
           ax2.plot(
               generation,
               dna_vals,
@@ -90,7 +94,6 @@ IV. Vamos a dibujar entonces las cosas completas
               linewidth=0.6
           )
   
-          # Replicates for TE type 2 (RNA) -> skyblue
           ax2.plot(
               generation,
               rna_vals,
@@ -111,7 +114,6 @@ IV. Vamos a dibujar entonces las cosas completas
       mean_dna = all_dna.mean(axis=0)
       mean_rna = all_rna.mean(axis=0)
   
-      # Mean Ne
       ax1.plot(
           generation,
           mean_ne,
@@ -119,47 +121,61 @@ IV. Vamos a dibujar entonces las cosas completas
           linewidth=2
       )
   
-      # Mean TE type 1 (DNA) -> red
       ax2.plot(
           generation,
           mean_dna,
           color="red",
-          linewidth=2,
-          label="TE type 1"
+          linewidth=2
       )
   
-      # Mean TE type 2 (RNA) -> blue
       ax2.plot(
           generation,
           mean_rna,
           color="blue",
-          linewidth=2,
-          label="TE type 2"
+          linewidth=2
       )
   
-      # Labels
-      ax1.set_xlabel("Generation")
       ax1.set_ylabel(r"$N_e$")
-      ax2.set_ylabel("TE richness")
-      ax1.set_title(f"{pop}: Ne and TE richness")
+      ax2.set_ylabel("TE counts")
+      ax2.set_xlabel("Generation")
+      ax1.set_title(f"{pop}: Ne and TE dynamics")
   
-      # MSMC-like orientation
-      ax1.invert_xaxis()
+      ax1.set_ylim(0, NE_YMAX)
+      ax2.set_ylim(0, TE_YMAX)
   
-      # Fix same axes across populations
-      ax1.set_ylim(0, global_ne_max * 1.05)
-      ax2.set_ylim(0, global_te_max * 1.05)
+      # Force MSMC-like orientation: right to left
+      ax1.set_xlim(global_xmax, global_xmin)
+      ax2.set_xlim(global_xmax, global_xmin)
   
-      # Aesthetics
-      ax1.spines["top"].set_visible(False)
-      ax2.spines["top"].set_visible(False)
-      ax1.spines["right"].set_visible(False)
-      ax1.set_facecolor("white")
-      ax1.grid(axis="y", color="0.9", linewidth=0.7)
+      for ax in (ax1, ax2):
+          ax.spines["top"].set_visible(False)
+          ax.spines["right"].set_visible(False)
+          ax.set_facecolor("white")
+          ax.grid(axis="y", color="0.9", linewidth=0.7)
   
-      # Legend only for TE types
-      ax2.legend(frameon=False, loc="upper left")
+      ax1.tick_params(axis="x", labelbottom=False)
   
-      plt.tight_layout()
-      plt.savefig(f"{pop}_Ne_vs_TEtypes.png")
+      ne_legend = [
+          Line2D([0], [0], color="black", lw=2, label="Mean $N_e$")
+      ]
+      te_legend = [
+          Line2D([0], [0], color="red", lw=2, label="TE type 1"),
+          Line2D([0], [0], color="blue", lw=2, label="TE type 2")
+      ]
+  
+      ax1.legend(
+          handles=ne_legend,
+          frameon=False,
+          loc="upper left",
+          bbox_to_anchor=(1.01, 1.0)
+      )
+  
+      ax2.legend(
+          handles=te_legend,
+          frameon=False,
+          loc="upper left",
+          bbox_to_anchor=(1.01, 1.0)
+      )
+  
+      plt.savefig(f"{pop}_Ne_TE_panels.png", bbox_inches="tight")
       plt.close()
