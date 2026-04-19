@@ -72,7 +72,7 @@ IV. Vamos a dibujar entonces las cosas completas
               ne_vals,
               color="0.6",
               alpha=0.25,
-              linewidth=0.7
+              linewidth=0.6
           )
   
           # Replicates for TE richness
@@ -80,7 +80,7 @@ IV. Vamos a dibujar entonces las cosas completas
               generation,
               te_vals,
               alpha=0.20,
-              linewidth=0.7
+              linewidth=0.6
           )
   
           all_ne.append(ne_vals)
