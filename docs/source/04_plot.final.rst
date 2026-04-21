@@ -35,22 +35,28 @@ IV. Vamos a dibujar entonces las cosas completas
   # -----------------------------
   # Global limits
   # -----------------------------
+  global_xmax = 0
+  global_census_max = 0
   global_ne_max = 0
   global_te_max = 0
-  global_xmax = 0
   
   for f in files:
       df = pd.read_csv(f, sep="\t")
       global_xmax = max(global_xmax, df["Generation"].max())
   
       for pop in populations:
+          census_col = f"Census_{pop}"
           ne_col = f"Ne_{pop}"
           dna_col = f"DNA_{pop}"
           rna_col = f"RNA_{pop}"
   
+          census_vals = df[census_col].replace(0, np.nan).values
           ne_vals = df[ne_col].replace(0, np.nan).values
           dna_vals = df[dna_col].replace(0, np.nan).values
           rna_vals = df[rna_col].replace(0, np.nan).values
+  
+          if not np.all(np.isnan(census_vals)):
+              global_census_max = max(global_census_max, np.nanmax(census_vals))
   
           if not np.all(np.isnan(ne_vals)):
               global_ne_max = max(global_ne_max, np.nanmax(ne_vals))
@@ -61,6 +67,7 @@ IV. Vamos a dibujar entonces las cosas completas
           if not np.all(np.isnan(rna_vals)):
               global_te_max = max(global_te_max, np.nanmax(rna_vals))
   
+  CENSUS_YMAX = global_census_max * 1.05
   NE_YMAX = global_ne_max * 1.05
   TE_YMAX = global_te_max * 1.05
   
@@ -68,13 +75,14 @@ IV. Vamos a dibujar entonces las cosas completas
   # Plot
   # -----------------------------
   for pop in populations:
+      census_col = f"Census_{pop}"
       ne_col = f"Ne_{pop}"
       dna_col = f"DNA_{pop}"
       rna_col = f"RNA_{pop}"
   
-      fig, (ax1, ax2) = plt.subplots(
-          2, 1,
-          figsize=(9, 7),
+      fig, (ax0, ax1, ax2) = plt.subplots(
+          3, 1,
+          figsize=(9, 9.5),
           sharex=True,
           constrained_layout=True
       )
@@ -82,73 +90,97 @@ IV. Vamos a dibujar entonces las cosas completas
       # Transparent figure
       fig.patch.set_alpha(0)
   
+      all_census = []
       all_ne = []
       all_dna = []
       all_rna = []
+  
+      generation_ref = None
   
       for f in files:
           df = pd.read_csv(f, sep="\t")
   
           generation = df["Generation"].values
+          generation_ref = generation
   
+          census_vals = df[census_col].replace(0, np.nan).values
           ne_vals = df[ne_col].replace(0, np.nan).values
           dna_vals = df[dna_col].replace(0, np.nan).values
           rna_vals = df[rna_col].replace(0, np.nan).values
   
           # Replicates
+          ax0.plot(generation, census_vals, color="0.65", alpha=0.25, linewidth=0.6)
           ax1.plot(generation, ne_vals, color="0.6", alpha=0.25, linewidth=0.6)
           ax2.plot(generation, dna_vals, color="pink", alpha=0.20, linewidth=0.6)
           ax2.plot(generation, rna_vals, color="skyblue", alpha=0.20, linewidth=0.6)
   
+          all_census.append(census_vals)
           all_ne.append(ne_vals)
           all_dna.append(dna_vals)
           all_rna.append(rna_vals)
   
+      all_census = np.array(all_census, dtype=float)
       all_ne = np.array(all_ne, dtype=float)
       all_dna = np.array(all_dna, dtype=float)
       all_rna = np.array(all_rna, dtype=float)
   
+      mean_census = np.nanmean(all_census, axis=0)
       mean_ne = np.nanmean(all_ne, axis=0)
       mean_dna = np.nanmean(all_dna, axis=0)
       mean_rna = np.nanmean(all_rna, axis=0)
   
       # Mean lines
-      ax1.plot(generation, mean_ne, color="black", linewidth=2)
-      ax2.plot(generation, mean_dna, color="red", linewidth=2)
-      ax2.plot(generation, mean_rna, color="blue", linewidth=2)
+      ax0.plot(generation_ref, mean_census, color="black", linewidth=2)
+      ax1.plot(generation_ref, mean_ne, color="black", linewidth=2)
+      ax2.plot(generation_ref, mean_dna, color="red", linewidth=2)
+      ax2.plot(generation_ref, mean_rna, color="blue", linewidth=2)
   
       # Labels
+      ax0.set_ylabel("Census")
       ax1.set_ylabel(r"$N_e$")
       ax2.set_ylabel("TE counts")
       ax2.set_xlabel("Generations")
-      ax1.set_title(f"{pop}: Ne and TE dynamics")
+      ax0.set_title(f"{pop}: Census, Ne and TE dynamics")
   
       # Scales
+      ax0.set_ylim(0, CENSUS_YMAX)
       ax1.set_ylim(0, NE_YMAX)
       ax2.set_ylim(0, TE_YMAX)
   
-      # Right-to-left (MSMC style) ending at 0
+      # Right-to-left ending at 0
+      ax0.set_xlim(global_xmax, 0)
       ax1.set_xlim(global_xmax, 0)
       ax2.set_xlim(global_xmax, 0)
   
       # Aesthetics
-      for ax in (ax1, ax2):
+      for ax in (ax0, ax1, ax2):
           ax.spines["top"].set_visible(False)
           ax.spines["right"].set_visible(False)
           ax.set_facecolor("none")
           ax.grid(axis="y", color="0.9", linewidth=0.7)
   
-      # Hide top x labels
+      # Hide upper x labels
+      ax0.tick_params(axis="x", labelbottom=False)
       ax1.tick_params(axis="x", labelbottom=False)
   
       # Legends outside
+      census_legend = [
+          Line2D([0], [0], color="black", lw=2, label="Mean census")
+      ]
       ne_legend = [
-          Line2D([0], [0], color="black", lw=2, label="Mean $N_e$")
+          Line2D([0], [0], color="black", lw=2, label=r"Mean $N_e$")
       ]
       te_legend = [
-          Line2D([0], [0], color="red", lw=2, label="TE type 1"),
-          Line2D([0], [0], color="blue", lw=2, label="TE type 2")
+          Line2D([0], [0], color="red", lw=2, label="DNA TEs"),
+          Line2D([0], [0], color="blue", lw=2, label="RNA TEs")
       ]
+  
+      ax0.legend(
+          handles=census_legend,
+          frameon=False,
+          loc="upper left",
+          bbox_to_anchor=(1.01, 1.0)
+      )
   
       ax1.legend(
           handles=ne_legend,
@@ -166,7 +198,21 @@ IV. Vamos a dibujar entonces las cosas completas
   
       # Save transparent PNG
       plt.savefig(
-          f"{pop}_Ne_TE_panels.png",
+          f"{pop}_Census_Ne_TE_panels.png",
+          bbox_inches="tight",
+          transparent=True
+      )
+  
+      # Save vector SVG
+      plt.savefig(
+          f"{pop}_Census_Ne_TE_panels.svg",
+          bbox_inches="tight",
+          transparent=True
+      )
+  
+      # Save vector PDF
+      plt.savefig(
+          f"{pop}_Census_Ne_TE_panels.pdf",
           bbox_inches="tight",
           transparent=True
       )
