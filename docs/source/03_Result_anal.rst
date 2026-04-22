@@ -234,7 +234,7 @@ Vamos a visualizar el Ne
 4) ver como cambia la riqueza de TEs
 -------------------------------------
 
-En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque algunos se iran desactivando y ademasn cuando mueran individuos los tes se iran con ellos
+En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque algunos se iran desactivando y ademasn cuando mueran individuos los tes se iran con ellos. Este código calcula todos los TEs!!
 
 .. code-block:: bash
 
@@ -304,8 +304,115 @@ En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque alg
   done
 
 
+5) ver como cambia la riqueza de TEs pero teniendo en cuenta la fijacion
+-------------------------------------------------------------------------
 
-5) ahora vamos a juntar datos de riqueza de TEs y de Ne por poblacion.
+En este caso vamo a tener en cuenta los TEs que tienen fijacion 1 o fijacion total
+
+.. code-block:: bash
+
+  nano count2.sh
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=tbls2
+  #SBATCH --output=%x.%j.out
+  #SBATCH --error=%x.%j.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+  
+  import re
+  from pathlib import Path
+  
+  INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs")
+  OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts")
+  OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+  
+  generation_pattern = re.compile(r'"Generation:\s+(\d+)')
+  te_pattern = re.compile(r'^(DNA|RNA)_TE_p([1-4]) at .*frequency ([0-9]+\.[0-9]+)')
+  
+  header = [
+      "Generation",
+      "DNA_p1_Total", "DNA_p1_fijos",
+      "DNA_p2_Total", "DNA_p2_fijos",
+      "DNA_p3_Total", "DNA_p3_fijos",
+      "DNA_p4_Total", "DNA_p4_fijos",
+      "RNA_p1_Total", "RNA_p1_fijos",
+      "RNA_p2_Total", "RNA_p2_fijos",
+      "RNA_p3_Total", "RNA_p3_fijos",
+      "RNA_p4_Total", "RNA_p4_fijos",
+  ]
+  
+  def make_empty_counts():
+      counts = {}
+      for te_type in ["DNA", "RNA"]:
+          for pop in ["1", "2", "3", "4"]:
+              counts[f"{te_type}_p{pop}_Total"] = 0
+              counts[f"{te_type}_p{pop}_fijos"] = 0
+      return counts
+  
+  for logfile in INPUT_DIR.glob("DC3slim_*.out"):
+      rep = logfile.stem.split("_")[-1]
+      outfile = OUTPUT_DIR / f"DEC_3_rep{rep}.TEcounts.tsv"
+  
+      rows = []
+      current_gen = None
+      counts = make_empty_counts()
+  
+      with logfile.open("r") as f:
+          for line in f:
+              line = line.strip()
+  
+              # Detectar generación
+              gen_match = generation_pattern.search(line)
+              if gen_match:
+                  new_gen = int(gen_match.group(1))
+  
+                  if current_gen is None:
+                      current_gen = new_gen
+                  elif new_gen != current_gen:
+                      row = [current_gen]
+                      for te_type in ["DNA", "RNA"]:
+                          for pop in ["1", "2", "3", "4"]:
+                              row.append(counts[f"{te_type}_p{pop}_Total"])
+                              row.append(counts[f"{te_type}_p{pop}_fijos"])
+                      rows.append(row)
+  
+                      current_gen = new_gen
+                      counts = make_empty_counts()
+  
+              # Contar TEs
+              te_match = te_pattern.match(line)
+              if te_match:
+                  te_type = te_match.group(1)   # DNA o RNA
+                  pop = te_match.group(2)       # 1,2,3,4
+                  freq = te_match.group(3)      # por ejemplo 1.000, 0.999, 0.001
+  
+                  counts[f"{te_type}_p{pop}_Total"] += 1
+                  if freq == "1.000":
+                      counts[f"{te_type}_p{pop}_fijos"] += 1
+  
+      # Guardar la última generación
+      if current_gen is not None:
+          row = [current_gen]
+          for te_type in ["DNA", "RNA"]:
+              for pop in ["1", "2", "3", "4"]:
+                  row.append(counts[f"{te_type}_p{pop}_Total"])
+                  row.append(counts[f"{te_type}_p{pop}_fijos"])
+          rows.append(row)
+  
+      # Escribir salida
+      with outfile.open("w") as out:
+          out.write("\t".join(header) + "\n")
+          for row in rows:
+              out.write("\t".join(map(str, row)) + "\n")
+  
+      print(f"Done: {outfile}")
+  
+
+6) ahora vamos a juntar datos de riqueza de TEs y de Ne por poblacion.
 ----------------------------------------------------------------------
 
 Aca depende de como esten organizadas tus carpetas pero lo importante es juntar las dos tablas que salen de cada replica:
