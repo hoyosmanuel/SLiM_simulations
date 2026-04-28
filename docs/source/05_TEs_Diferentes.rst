@@ -1248,13 +1248,13 @@ En cada simulacion irá ambiando la riqeuza de elemntos transponibles porque alg
   #SBATCH --nodes=1
   #SBATCH --ntasks=1
   
-  INPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs"
-  OUTPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts"
+  INPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs"
+  OUTPUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/final_counts"
 
-  for logfile in "$INPUT_DIR"/DC3slim_*.out
+  for logfile in "$INPUT_DIR"/AB28slim_*.out
   do
       rep=$(basename "$logfile" .out | sed 's/.*_//')
-      outfile="$OUTPUT_DIR/DEC_3_rep${rep}.counts.tsv"
+      outfile="$OUTPUT_DIR/ABR_28_rep${rep}.counts.tsv"
   
       awk '
       BEGIN {
