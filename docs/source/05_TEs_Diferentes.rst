@@ -1138,9 +1138,11 @@ A) En todos los archivos resultantes voy a reemplazar estos valores por el numer
 B) Eliminar el espacio que hay debajo del encabezado en cada archivo
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-for f in ABR_28_rep*.txt; do
-    awk 'NR==1{print; next} NF>0' "$f" > tmp && mv tmp "$f"
-done
+.. codel-block:: bash
+
+  for f in ABR_28_rep*.txt; do
+      awk 'NR==1{print; next} NF>0' "$f" > tmp && mv tmp "$f"
+  done
 
 3) Visualizar los tamaños efectivos
 -----------------------------------
