@@ -89,7 +89,7 @@ V. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
   
       print("Generation: " + sim.cycle + ", ANCESTOR GENESIS MOMENT" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
   
-      file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
+      file = "/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/ABR_28_rep" + rep + ".txt";
       string = paste(sim.cycle,
               p1.individualCount,
               Ne_p1,
@@ -149,7 +149,7 @@ V. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
       //Print to console to verify this is working
       print("Generation: " + sim.cycle + ", ANCESTOR GROWTH PHASE" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
   
-      file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
+      file = "/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/ABR_28_rep" + rep + ".txt";
   
       if (sim.cycle == 1) {
               headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -197,7 +197,7 @@ V. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
       //Print to console to verify this is working
       print("Generation: " + sim.cycle + ", ANCESTOR EXTINTION PHASE" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
   
-      file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
+      file = "/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/ABR_28_rep" + rep + ".txt";
   
       if (sim.cycle == 1) {
               headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -301,7 +301,7 @@ V. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
       print("Generation: " + sim.cycle + ", SPECIATION PHASE" + ", Census_p1:" + "EXTINCT" + ", Census_p2:" + p2.individualCount + ", Ne_p2: " + Ne_p2  + ", Census_p3:" + p3.individualCount + ", Ne_p3: " + Ne_p3 + ", Census_p4:" + p4.individualCount + ", Ne_p4: " + Ne_p4);
   
   
-      file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
+      file = "/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/ABR_28_rep" + rep + ".txt";
   
       if (sim.cycle == 1) {
               headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -362,7 +362,7 @@ V. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
       //Print to console to verify this is working
       print("Generation: " + sim.cycle + ", BOTTLENECK PHASE" + ", Census_p1:" + "EXTINCT" + ", Census_p2:" + p2.individualCount + ", Ne_p2: " + Ne_p2  + ", Census_p3:" + p3.individualCount + ", Ne_p3: " + Ne_p3 + ", Census_p4:" + p4.individualCount + ", Ne_p4: " + Ne_p4);
   
-      file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
+      file = "/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/ABR_28_rep" + rep + ".txt";
   
       if (sim.cycle == 1) {
               headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -416,7 +416,7 @@ V. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
       //Print to console to verify this is working
       print("Generation: " + sim.cycle + ",2ND GROWTH PHASE" + ", Census_p1:" + "EXTINCT" + ", Census_p2:" + p2.individualCount + ", Ne_p2: " + Ne_p2  + ", Census_p3:" + p3.individualCount + ", Ne_p3: " + Ne_p3 + ", Census_p4:" + p4.individualCount + ", Ne_p4: " + Ne_p4);
   
-      file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
+      file = "/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/ABR_28_rep" + rep + ".txt";
   
       if (sim.cycle == 1) {
               headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
