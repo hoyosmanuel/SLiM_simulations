@@ -9,7 +9,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
 
 .. code-block:: bash
 
-    nano ENE_22.slim
+    nano DEC_3.slim
 
 .. code-block:: SLiM
 
@@ -90,7 +90,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	
     	print("Generation: " + sim.cycle + ", ANCESTOR GENESIS MOMENT" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
     	
-    	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/ENE_22.txt";	
+    	file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
     	string = paste(sim.cycle,
     		p1.individualCount,
     		Ne_p1,
@@ -150,7 +150,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	//Print to console to verify this is working
     	print("Generation: " + sim.cycle + ", ANCESTOR GROWTH PHASE" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
     	
-    	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/ENE_22.txt";
+    	file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
     	
     	if (sim.cycle == 1) {
     		headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -181,6 +181,9 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	Kf = 4500;       // new carrying capacity
     	r = 0.018;       // Decay rate
     	
+    	//p1_size = asInteger(6500 * exp(-0.000653 * t) + 600);
+    	//p1_size = asInteger(K / (1 + (6500 * exp(r * t))));
+    	//p1_size = asInteger(K / (1 + exp(0.02 * t)));
     	p1_size = asInteger(Kf + ((K2 - Kf) / (1 + exp(r * t))));
     	
     	// Set the size of p1
@@ -195,7 +198,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	//Print to console to verify this is working
     	print("Generation: " + sim.cycle + ", ANCESTOR EXTINTION PHASE" + ", Census_p1:" + p1.individualCount + ", Ne_p1: " + Ne_p1);
     	
-    	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/ENE_22.txt";
+    	file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
     	
     	if (sim.cycle == 1) {
     		headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -223,7 +226,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     1046 early
     	() {
     	
-    	// Save the population size of p1
+    	// Save the populatiopn size of p1
     	ANCESTORSIZE = p1.individualCount;
     	
     	// Create the populations 2 and 3 as a third of the general population
@@ -278,6 +281,13 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	print("p4.genomes size AT 1046 GEN: " + size(p4.genomes)/2);
     	print("IF LAST THREE NUMBERS ARE EQUAL TO NUMBER OF INDIVIDUALS THEN PROCEED");
     	
+    	// Save the object p1.genomes in the table of the simulation --> Useful to count TEs
+    	//sim.setValue("p1.genomes", p1.genomes);
+    	// Save the object p1.genomes in the table of the simulation --> Useful to count TEs
+    	//sim.setValue("p2.genomes", p2.genomes);
+    	// Save the object p1.genomes in the table of the simulation --> Useful to count TEs
+    	//sim.setValue("p3.genomes", p3.genomes);
+    	
     	// Calculate the Heterozygosity
     	H_p2 = calcHeterozygosity(p2.genomes);
     	H_p3 = calcHeterozygosity(p3.genomes);
@@ -292,7 +302,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	print("Generation: " + sim.cycle + ", SPECIATION PHASE" + ", Census_p1:" + "EXTINCT" + ", Census_p2:" + p2.individualCount + ", Ne_p2: " + Ne_p2  + ", Census_p3:" + p3.individualCount + ", Ne_p3: " + Ne_p3 + ", Census_p4:" + p4.individualCount + ", Ne_p4: " + Ne_p4);
     	
     	
-    	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/ENE_22.txt";
+    	file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
     	
     	if (sim.cycle == 1) {
     		headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -353,7 +363,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	//Print to console to verify this is working
     	print("Generation: " + sim.cycle + ", BOTTLENECK PHASE" + ", Census_p1:" + "EXTINCT" + ", Census_p2:" + p2.individualCount + ", Ne_p2: " + Ne_p2  + ", Census_p3:" + p3.individualCount + ", Ne_p3: " + Ne_p3 + ", Census_p4:" + p4.individualCount + ", Ne_p4: " + Ne_p4);
     	
-    	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/ENE_22.txt";
+    	file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
     	
     	if (sim.cycle == 1) {
     		headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -407,7 +417,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	//Print to console to verify this is working
     	print("Generation: " + sim.cycle + ",2ND GROWTH PHASE" + ", Census_p1:" + "EXTINCT" + ", Census_p2:" + p2.individualCount + ", Ne_p2: " + Ne_p2  + ", Census_p3:" + p3.individualCount + ", Ne_p3: " + Ne_p3 + ", Census_p4:" + p4.individualCount + ", Ne_p4: " + Ne_p4);
     	
-    	file = "/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output/ENE_22.txt";
+    	file = "/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/DEC_3.txt";
     	
     	if (sim.cycle == 1) {
     		headers = "Generation\tCensus_p1\tNe_p1\tCensus_p2\tNe_p2\tCensus_p3\tNe_p3\tCensus_p4\tNe_p4";
@@ -991,7 +1001,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
     	}
     }
     ////////////////////////////////////////////// ALTER THE REMNANTS OF THE TEs  //////////////////////////////////////////
-    	
+    
     // We are going to modify the child of the simulation
     modifyChild() {
     	// Call the genomes
@@ -1071,26 +1081,29 @@ Here we simulate a large population that undergoes an initial phase of growth, r
 
 
 
-
 2) Rum the simulation
 ------------------------
 
+Pero vamos a correr esa simulacion 100 veces para podamos sacar algo de ahí
+
   .. code-block:: bash
 
-    nano run_ENE_22.sh
+    nano running_DEC_3.sh
 
   .. code-block:: bash
 
     #!/bin/bash
-    #SBATCH --job-name=EN2slim
-    #SBATCH --output=%x.%j.out
-    #SBATCH --error=%x.%j.err
+    #SBATCH --job-name=DC3slim
     #SBATCH --partition=nocona
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
+    #SBATCH --array=1-100
+    #SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/logs/%x_%A_%a.out
+    #SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/logs/%x_%A_%a.err
     
-    cd /lustre/scratch/mhoyosro/project1/SLIM
+    cd /lustre/scratch/mhoyosro/project1/SLIM || exit 1
     export PATH=/lustre/work/mhoyosro/software/SLiM-master/build:${PATH}
-    OUTPUT_DIR=/lustre/scratch/mhoyosro/project1/SLIM/ENE_22_output
+    mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/DEC_3_output/logs
     
-    slim ENE_22.slim
+    slim -d rep=${SLURM_ARRAY_TASK_ID} 2026.slim
+
