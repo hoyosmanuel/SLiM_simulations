@@ -1324,8 +1324,8 @@ En este caso vamo a tener en cuenta los TEs que tienen fijacion 1 o fijacion tot
   import re
   from pathlib import Path
   
-  INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs")
-  OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts")
+  INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs")
+  OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/final_counts")
   OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
   
   generation_pattern = re.compile(r'"Generation:\s+(\d+)')
@@ -1351,9 +1351,9 @@ En este caso vamo a tener en cuenta los TEs que tienen fijacion 1 o fijacion tot
               counts[f"{te_type}_p{pop}_fijos"] = 0
       return counts
   
-  for logfile in INPUT_DIR.glob("DC3slim_*.out"):
+  for logfile in INPUT_DIR.glob("AB28slim_*.out"):
       rep = logfile.stem.split("_")[-1]
-      outfile = OUTPUT_DIR / f"DEC_3_rep{rep}.TEcounts.tsv"
+      outfile = OUTPUT_DIR / f"ABR_28_rep{rep}.TEcounts.tsv"
   
       rows = []
       current_gen = None
