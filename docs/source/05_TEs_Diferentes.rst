@@ -1491,7 +1491,7 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
   #SBATCH --ntasks=1
   
   NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata"
-  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts"
+  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/final_counts
   OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/merged_tables"
   
   mkdir -p "$OUT_DIR"
