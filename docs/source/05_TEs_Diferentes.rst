@@ -1320,7 +1320,11 @@ En este caso vamo a tener en cuenta los TEs que tienen fijacion 1 o fijacion tot
   #SBATCH --partition=nocona
   #SBATCH --nodes=1
   #SBATCH --ntasks=1
-  
+
+  . $HOME/conda/etc/profile.d/conda.sh
+  conda activate biopython
+  ipython
+
   import re
   from pathlib import Path
   
