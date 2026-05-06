@@ -231,17 +231,17 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
   #SBATCH --nodes=1
   #SBATCH --ntasks=1
   
-  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales_output"
-  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales_output/logs/final_counts"
-  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales_output/merged_tables"
+  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output"
+  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/logs/final_counts"
+  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/merged_tables"
   
   mkdir -p "$OUT_DIR"
   
-  for nefile in "$NE_DIR"/IGU_0.01_rep*.txt
+  for nefile in "$NE_DIR"/IGU2_0.01_rep*.txt
   do
       rep=$(basename "$nefile" .txt | sed -E 's/^IGU_0.01_rep([0-9]+)$/\1/')
-      tefile="$TE_DIR/IGU_0.01_rep${rep}.TEcounts.tsv"
-      outfile="$OUT_DIR/IGU_0.01_rep${rep}.NETEmerged.tsv"
+      tefile="$TE_DIR/IGU2_0.01_rep${rep}.TEcounts.tsv"
+      outfile="$OUT_DIR/IGU2_0.01_rep${rep}.NETEmerged.tsv"
   
       if [ ! -f "$tefile" ]; then
           echo "Missing TEcounts file for replicate $rep"
