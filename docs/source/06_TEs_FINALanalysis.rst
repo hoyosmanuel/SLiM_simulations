@@ -231,74 +231,17 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
   #SBATCH --nodes=1
   #SBATCH --ntasks=1
   
-  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata"
-  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts"
-  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/merged_tables"
+  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales_output"
+  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales_output/logs/final_counts"
+  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/iguales_output/merged_tables"
   
   mkdir -p "$OUT_DIR"
   
-  for nefile in "$NE_DIR"/DEC_3_rep*.txt
+  for nefile in "$NE_DIR"/IGU_0.01_rep*.txt
   do
-      rep=$(basename "$nefile" .txt | sed -E 's/^DEC_3_rep([0-9]+)$/\1/')
-      tefile="$TE_DIR/DEC_3_rep${rep}.counts.tsv"
-      outfile="$OUT_DIR/DEC_3_rep${rep}.merged.tsv"
-  
-      if [ ! -f "$tefile" ]; then
-          echo "Missing counts file for replicate $rep"
-          continue
-      fi
-  
-      awk 'BEGIN{FS=OFS="\t"}
-           NR==FNR{
-               if (FNR==1) next
-               te[$1]=$0
-               next
-           }
-           FNR==1{
-               print $0, "DNA_p1","DNA_p2","DNA_p3","DNA_p4","RNA_p1","RNA_p2","RNA_p3","RNA_p4"
-               next
-           }
-           {
-               if ($1 in te) {
-                   split(te[$1], a, FS)
-                   print $0, a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9]
-               }
-           }' "$tefile" "$nefile" > "$outfile"
-  
-      echo "Done: $outfile"
-  done
-
-
-7) ahora vamos a juntar datos de riqueza de TEs y de Ne por poblacion.
-----------------------------------------------------------------------
-
-Aca depende de como esten organizadas tus carpetas pero lo importante es juntar las dos tablas que salen de cada replica:
-
-.. code-block:: bash
-
-  nano merge2.sh
-
-.. code-block:: bash
-  
-  #!/bin/bash
-  #SBATCH --job-name=TEs
-  #SBATCH --output=%x.%j.out
-  #SBATCH --error=%x.%j.err
-  #SBATCH --partition=nocona
-  #SBATCH --nodes=1
-  #SBATCH --ntasks=1
-  
-  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata"
-  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/final_counts
-  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/merged_tables"
-  
-  mkdir -p "$OUT_DIR"
-  
-  for nefile in "$NE_DIR"/DEC_3_rep*.txt
-  do
-      rep=$(basename "$nefile" .txt | sed -E 's/^DEC_3_rep([0-9]+)$/\1/')
-      tefile="$TE_DIR/DEC_3_rep${rep}.TEcounts.tsv"
-      outfile="$OUT_DIR/DEC_3_rep${rep}.NETEmerged.tsv"
+      rep=$(basename "$nefile" .txt | sed -E 's/^IGU_0.01_rep([0-9]+)$/\1/')
+      tefile="$TE_DIR/IGU_0.01_rep${rep}.TEcounts.tsv"
+      outfile="$OUT_DIR/IGU_0.01_rep${rep}.NETEmerged.tsv"
   
       if [ ! -f "$tefile" ]; then
           echo "Missing TEcounts file for replicate $rep"
@@ -328,4 +271,6 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
   
       echo "Done: $outfile"
   done
+
+
 
