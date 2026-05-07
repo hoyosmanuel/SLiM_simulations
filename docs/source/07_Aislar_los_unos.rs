@@ -7,12 +7,26 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 
 .. code-block:: bash
 
-    for f in MA06slim_24189166_*.out
-    do
-      grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
-    done
+    fixed.sh
 
-.. code-block:: SLiM
+.. code-block:: bash
+    
+    #!/bin/bash
+    #SBATCH --job-name=fixed
+    #SBATCH --output=%x.%A_%a.out
+    #SBATCH --error=%x.%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --array=1-1000%50
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/MAY_06_output/logs || exit
+    
+    f=$(printf "MA06slim_24189166_%d.out" "$SLURM_ARRAY_TASK_ID")
+    
+    grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
+
+
 
   ////////////////////////////////////////////// DEFINE CONDITIONS OF THE GENOME  
 
