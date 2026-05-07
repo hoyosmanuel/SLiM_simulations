@@ -2,7 +2,6 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 ===============================================================================
 
 
-
 1) Extraer los numeros fijos
 ----------------------------
 
