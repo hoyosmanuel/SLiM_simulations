@@ -3,12 +3,15 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 
 
 
-1) create the simulation
-------------------------
+1) Extraer los numeros fijos
+----------------------------
 
-.. code-block:: SLiM
+.. code-block:: bash
 
-  nano .slim
+    for f in MA06slim_24189166_*.out
+    do
+      grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
+    done
 
 .. code-block:: SLiM
 
