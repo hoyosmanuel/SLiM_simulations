@@ -132,17 +132,8 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	logfile = logfiles[task_id - 1]
 	
 	generation_pattern = re.compile(r'"Generation:\s+(\d+)')
-	
-	active_header_pattern = re.compile(
-	    r"Active (DNA|RNA)_TEs in population ([1-4]):"
-	)
-	
-	disabled_header_pattern = re.compile(
-	    r"Completely disabled (DNA|RNA).*p([1-4]):"
-	)
-	
 	te_pattern = re.compile(
-	    r"^\s*(DNA|RNA)_TE_p([1-4]) at .*frequency ([0-9]+(?:\.[0-9]+)?)"
+	    r"^\s*(DNA|RNA)_TE_p([1-4]) at .*frequency\s+([0-9]+(?:\.[0-9]+)?)"
 	)
 	
 	metrics = ["Total", "fixed", "fixed_active", "fixed_disabled"]
@@ -174,7 +165,6 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	
 	current_gen = None
 	counts = make_empty_counts()
-	current_status = None
 	
 	with logfile.open("r") as f, outfile.open("w") as out:
 	    out.write("\t".join(header) + "\n")
@@ -194,36 +184,32 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	                current_gen = new_gen
 	                counts = make_empty_counts()
 	
-	            current_status = None
-	            continue
-	
-	        active_header = active_header_pattern.search(line)
-	        if active_header:
-	            current_status = "active"
-	            continue
-	
-	        disabled_header = disabled_header_pattern.search(line)
-	        if disabled_header:
-	            current_status = "disabled"
 	            continue
 	
 	        te_match = te_pattern.match(line)
-	        if te_match and current_status is not None:
+	        if te_match:
 	            te_type = te_match.group(1)
 	            pop = te_match.group(2)
 	            freq = float(te_match.group(3))
 	
 	            prefix = f"{te_type}_p{pop}"
 	
+	            if "disabled" in line:
+	                status = "disabled"
+	            elif "active" in line:
+	                status = "active"
+	            else:
+	                continue
+	
 	            counts[f"{prefix}_Total"] += 1
 	
 	            if freq >= 0.999:
 	                counts[f"{prefix}_fixed"] += 1
 	
-	                if current_status == "active":
+	                if status == "active":
 	                    counts[f"{prefix}_fixed_active"] += 1
 	
-	                elif current_status == "disabled":
+	                elif status == "disabled":
 	                    counts[f"{prefix}_fixed_disabled"] += 1
 	
 	    if current_gen is not None:
