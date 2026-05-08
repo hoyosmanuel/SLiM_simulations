@@ -221,7 +221,7 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	    if current_gen is not None:
 	        write_row(out, current_gen, counts)
 
-print(f"Done: {outfile}")
+	print(f"Done: {outfile}")
 
 .. code-block:: bash
 
