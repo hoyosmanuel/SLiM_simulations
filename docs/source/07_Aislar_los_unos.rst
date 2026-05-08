@@ -7,8 +7,8 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 
 .. code-block:: bash
  
-cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
-nano fixed.sh
+ cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
+ nano fixed.sh
 
 .. code-block:: bash
     
