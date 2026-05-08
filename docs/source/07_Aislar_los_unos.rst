@@ -78,7 +78,11 @@ A) En todos los archivos resultantes voy a reemplazar estos valores por el numer
   -e 's/p4.census=0/0/g' \
   -e 's/p4.Ne=0/0/g' \
   -e 's/p4.NeN=0/0/g' \
-  IGU2_0.01_rep*.txt
+		-e 's/G_ratio_p1=0/0/g' \ 
+		-e 's/G_ratio_p2=0/0/g' \ 
+		-e 's/G_ratio_p3=0/0/g' \ 
+		-e 's/G_ratio_p4=0/0/g' \ 
+ REAL_rep*.txt
 
 B) Eliminar el espacio que hay debajo del encabezado en cada archivo
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
