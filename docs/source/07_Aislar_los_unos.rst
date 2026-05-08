@@ -132,11 +132,17 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	logfile = logfiles[task_id - 1]
 	
 	generation_pattern = re.compile(r'"Generation:\s+(\d+)')
-	active_header_pattern = re.compile(r"Active (DNA|RNA)_TEs in population ([1-4]):")
-	disabled_header_pattern = re.compile(r"Completely disabled (DNA|RNA) TEs in p([1-4]):")
+	
+	active_header_pattern = re.compile(
+	    r"Active (DNA|RNA)_TEs in population ([1-4]):"
+	)
+	
+	disabled_header_pattern = re.compile(
+	    r"Completely disabled (DNA|RNA).*p([1-4]):"
+	)
 	
 	te_pattern = re.compile(
-	    r"^\s*(DNA|RNA)_TE_p([1-4]) at .*frequency ([0-9]+\.[0-9]+)"
+	    r"^\s*(DNA|RNA)_TE_p([1-4]) at .*frequency ([0-9]+(?:\.[0-9]+)?)"
 	)
 	
 	metrics = ["Total", "fixed", "fixed_active", "fixed_disabled"]
@@ -155,15 +161,6 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	        for metric in metrics
 	    }
 	
-	rep = logfile.stem.split("_")[-1]
-	outfile = OUTPUT_DIR / f"REAL_rep{rep}.TEcounts.tsv"
-	
-	current_gen = None
-	counts = make_empty_counts()
-	
-	# Tracks whether current TE lines are active or disabled
-	current_status = None   # "active" or "disabled"
-	
 	def write_row(out, generation, counts):
 	    row = [generation]
 	    for te_type in ["DNA", "RNA"]:
@@ -171,6 +168,13 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	            for metric in metrics:
 	                row.append(counts[f"{te_type}_p{pop}_{metric}"])
 	    out.write("\t".join(map(str, row)) + "\n")
+	
+	rep = logfile.stem.split("_")[-1]
+	outfile = OUTPUT_DIR / f"REAL_rep{rep}.TEcounts.tsv"
+	
+	current_gen = None
+	counts = make_empty_counts()
+	current_status = None
 	
 	with logfile.open("r") as f, outfile.open("w") as out:
 	    out.write("\t".join(header) + "\n")
@@ -187,7 +191,6 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	
 	            elif new_gen != current_gen:
 	                write_row(out, current_gen, counts)
-	
 	                current_gen = new_gen
 	                counts = make_empty_counts()
 	
@@ -208,14 +211,13 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	        if te_match and current_status is not None:
 	            te_type = te_match.group(1)
 	            pop = te_match.group(2)
-	            freq = te_match.group(3)
+	            freq = float(te_match.group(3))
 	
 	            prefix = f"{te_type}_p{pop}"
 	
-	            # Total includes active + disabled
 	            counts[f"{prefix}_Total"] += 1
 	
-	            if freq == "1.000":
+	            if freq >= 0.999:
 	                counts[f"{prefix}_fixed"] += 1
 	
 	                if current_status == "active":
@@ -226,9 +228,8 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 	
 	    if current_gen is not None:
 	        write_row(out, current_gen, counts)
-
+	
 	print(f"Done: {outfile}")
-
 
 B) Crear el código para correr el código 
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
