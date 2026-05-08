@@ -783,12 +783,17 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 9) Hacer una tabla con valores shanon de los TEs fijos y desactivados
 ----------------------------------------------------------------------
 
+
+A) Crear el código python
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 .. code-block:: bash
 
 	nano make_disabledTE_shannon_tables.py
 
 .. code-block:: python
 
+	import sys
 	import numpy as np
 	import pandas as pd
 	from pathlib import Path
@@ -797,18 +802,16 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/shannon_tables")
 	OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 	
+	task_id = int(sys.argv[1])
+	
 	files = sorted(INPUT_DIR.glob("REAL_rep*.NETEmerged.tsv"))
 	
-	if not files:
-	    raise FileNotFoundError(f"No files found in {INPUT_DIR}")
+	if task_id < 1 or task_id > len(files):
+	    raise ValueError(f"Task ID {task_id} is outside range 1-{len(files)}")
+	
+	file = files[task_id - 1]
 	
 	def shannon_two_categories(dna, rna):
-	    """
-	    Shannon index for two categories:
-	    DNA fixed disabled and RNA fixed disabled.
-	    H = -sum(p_i * ln(p_i))
-	    Zeros are ignored.
-	    """
 	    total = dna + rna
 	
 	    if total <= 0:
@@ -823,47 +826,72 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	
 	    return h
 	
-	for file in files:
-	    df = pd.read_csv(file, sep="\t")
+	df = pd.read_csv(file, sep="\t")
 	
-	    out = pd.DataFrame()
-	    out["Generation"] = df["Generation"]
+	out = pd.DataFrame()
+	out["Generation"] = df["Generation"]
 	
-	    # First keep NeN columns together
-	    for pop in ["p1", "p2", "p3", "p4"]:
-	        out[f"NeN_{pop}"] = pd.to_numeric(df[f"NeN_{pop}"], errors="coerce").fillna(0)
+	for pop in ["p1", "p2", "p3", "p4"]:
+	    out[f"NeN_{pop}"] = pd.to_numeric(df[f"NeN_{pop}"], errors="coerce").fillna(0)
 	
-	    # Then calculate Shannon and NeN/Shannon per population
-	    for pop in ["p1", "p2", "p3", "p4"]:
-	        dna_col = f"DNA_{pop}_fixed_disabled"
-	        rna_col = f"RNA_{pop}_fixed_disabled"
+	for pop in ["p1", "p2", "p3", "p4"]:
+	    dna_col = f"DNA_{pop}_fixed_disabled"
+	    rna_col = f"RNA_{pop}_fixed_disabled"
 	
-	        dna = pd.to_numeric(df[dna_col], errors="coerce").fillna(0)
-	        rna = pd.to_numeric(df[rna_col], errors="coerce").fillna(0)
+	    dna = pd.to_numeric(df[dna_col], errors="coerce").fillna(0)
+	    rna = pd.to_numeric(df[rna_col], errors="coerce").fillna(0)
 	
-	        out[dna_col] = dna
-	        out[rna_col] = rna
+	    out[dna_col] = dna
+	    out[rna_col] = rna
 	
-	        shannon_col = f"SHANNON_{pop}"
-	        ratio_col = f"NeN_{pop}_over_SHANNON_{pop}"
+	    shannon_col = f"SHANNON_{pop}"
+	    ratio_col = f"NeN_{pop}_over_SHANNON_{pop}"
 	
-	        out[shannon_col] = [
-	            shannon_two_categories(d, r)
-	            for d, r in zip(dna, rna)
-	        ]
+	    out[shannon_col] = [
+	        shannon_two_categories(d, r)
+	        for d, r in zip(dna, rna)
+	    ]
 	
-	        # Avoid division by zero
-	        out[ratio_col] = np.where(
-	            out[shannon_col] > 0,
-	            out[f"NeN_{pop}"] / out[shannon_col],
-	            0.0
-	        )
+	    out[ratio_col] = np.where(
+	        out[shannon_col] > 0,
+	        out[f"NeN_{pop}"] / out[shannon_col],
+	        0.0
+	    )
 	
-	    rep = file.stem.replace(".NETEmerged", "")
-	    outfile = OUTPUT_DIR / f"{rep}.disabledTE_Shannon.tsv"
+	rep = file.stem.replace(".NETEmerged", "")
+	outfile = OUTPUT_DIR / f"{rep}.disabledTE_Shannon.tsv"
 	
-	    out.to_csv(outfile, sep="\t", index=False)
+	out.to_csv(outfile, sep="\t", index=False)
 	
-	    print(f"Done: {outfile}")
+	print(f"Input: {file}")
+	print(f"Output: {outfile}")
+
+
+
+A) Correrolo
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+	nano make_disabledTE_shannon_array.sh
+
+.. code-block:: bash
+
+	#!/bin/bash
+	#SBATCH --job-name=TEsh
+	#SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/shannon_logs/%x_%A_%a.out
+	#SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/shannon_logs/%x_%A_%a.err
+	#SBATCH --partition=nocona
+	#SBATCH --nodes=1
+	#SBATCH --ntasks=1
+	#SBATCH --array=1-500%50
 	
-	print("All done.")
+	cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output || exit 1
+	
+	mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/shannon_logs
+	mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/shannon_tables
+	
+	. $HOME/conda/etc/profile.d/conda.sh
+	conda activate biopython
+	
+	python make_disabledTE_shannon_one.py ${SLURM_ARRAY_TASK_ID}
