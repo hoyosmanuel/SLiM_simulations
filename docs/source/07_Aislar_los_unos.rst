@@ -773,3 +773,97 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    print(f"Saved plot for {pop}")
 	
 	print("Done.")
+
+
+
+
+
+
+
+9) Hacer una tabla con valores shanon de los TEs fijos y desactivados
+----------------------------------------------------------------------
+
+.. code-block:: bash
+
+	nano make_disabledTE_shannon_tables.py
+
+.. code-block:: python
+
+	import numpy as np
+	import pandas as pd
+	from pathlib import Path
+	
+	INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/merged_tables")
+	OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/shannon_tables")
+	OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+	
+	files = sorted(INPUT_DIR.glob("REAL_rep*.NETEmerged.tsv"))
+	
+	if not files:
+	    raise FileNotFoundError(f"No files found in {INPUT_DIR}")
+	
+	def shannon_two_categories(dna, rna):
+	    """
+	    Shannon index for two categories:
+	    DNA fixed disabled and RNA fixed disabled.
+	    H = -sum(p_i * ln(p_i))
+	    Zeros are ignored.
+	    """
+	    total = dna + rna
+	
+	    if total <= 0:
+	        return 0.0
+	
+	    h = 0.0
+	
+	    for x in (dna, rna):
+	        if x > 0:
+	            p = x / total
+	            h -= p * np.log(p)
+	
+	    return h
+	
+	for file in files:
+	    df = pd.read_csv(file, sep="\t")
+	
+	    out = pd.DataFrame()
+	    out["Generation"] = df["Generation"]
+	
+	    # First keep NeN columns together
+	    for pop in ["p1", "p2", "p3", "p4"]:
+	        out[f"NeN_{pop}"] = pd.to_numeric(df[f"NeN_{pop}"], errors="coerce").fillna(0)
+	
+	    # Then calculate Shannon and NeN/Shannon per population
+	    for pop in ["p1", "p2", "p3", "p4"]:
+	        dna_col = f"DNA_{pop}_fixed_disabled"
+	        rna_col = f"RNA_{pop}_fixed_disabled"
+	
+	        dna = pd.to_numeric(df[dna_col], errors="coerce").fillna(0)
+	        rna = pd.to_numeric(df[rna_col], errors="coerce").fillna(0)
+	
+	        out[dna_col] = dna
+	        out[rna_col] = rna
+	
+	        shannon_col = f"SHANNON_{pop}"
+	        ratio_col = f"NeN_{pop}_over_SHANNON_{pop}"
+	
+	        out[shannon_col] = [
+	            shannon_two_categories(d, r)
+	            for d, r in zip(dna, rna)
+	        ]
+	
+	        # Avoid division by zero
+	        out[ratio_col] = np.where(
+	            out[shannon_col] > 0,
+	            out[f"NeN_{pop}"] / out[shannon_col],
+	            0.0
+	        )
+	
+	    rep = file.stem.replace(".NETEmerged", "")
+	    outfile = OUTPUT_DIR / f"{rep}.disabledTE_Shannon.tsv"
+	
+	    out.to_csv(outfile, sep="\t", index=False)
+	
+	    print(f"Done: {outfile}")
+	
+	print("All done.")
