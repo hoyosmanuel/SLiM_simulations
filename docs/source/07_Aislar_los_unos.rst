@@ -1,8 +1,35 @@
 VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 ===============================================================================
 
+1) Rum the simulation
+------------------------
 
-1) Extraer los numeros fijos
+Pero vamos a correr esa simulacion 100 veces para podamos sacar algo de ahí
+
+.. code-block:: bash
+
+ nano running_REAL.sh
+
+.. code-block:: bash
+
+ #!/bin/bash
+ #SBATCH --job-name=REslim
+ #SBATCH --partition=nocona
+ #SBATCH --nodes=1
+ #SBATCH --ntasks=1
+ #SBATCH --array=1-500
+ #SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/%x_%A_%a.out
+ #SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/%x_%A_%a.err
+ 
+ cd /lustre/scratch/mhoyosro/project1/SLIM || exit 1
+ export PATH=/lustre/work/mhoyosro/software/SLiM-master/build:${PATH}
+ mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
+ 
+ slim -d rep=${SLURM_ARRAY_TASK_ID} REAL.slim
+
+
+
+2) Extraer los numeros fijos
 ----------------------------
 
 .. code-block:: bash
@@ -27,31 +54,7 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
      
  grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
 
-2) Rum the simulation
-------------------------
 
-Pero vamos a correr esa simulacion 100 veces para podamos sacar algo de ahí
-
-  .. code-block:: bash
-
-    nano running_ABR_28.sh
-
-  .. code-block:: bash
-
-    #!/bin/bash
-    #SBATCH --job-name=AB28slim
-    #SBATCH --partition=nocona
-    #SBATCH --nodes=1
-    #SBATCH --ntasks=1
-    #SBATCH --array=1-100
-    #SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/%x_%A_%a.out
-    #SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/%x_%A_%a.err
-    
-    cd /lustre/scratch/mhoyosro/project1/SLIM || exit 1
-    export PATH=/lustre/work/mhoyosro/software/SLiM-master/build:${PATH}
-    mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs
-    
-    slim -d rep=${SLURM_ARRAY_TASK_ID} ABR_28.slim
 
 
 3) limpiar los datos
