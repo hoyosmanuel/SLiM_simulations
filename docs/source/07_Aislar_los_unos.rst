@@ -90,7 +90,7 @@ B) Eliminar el espacio que hay debajo del encabezado en cada archivo
 
 .. code-block:: bash
 
-  for f in IGU2_0.01_rep*.txt; do
+  for f in REAL_rep*.txt; do
       awk 'NR==1{print; next} NF>0' "$f" > tmp && mv tmp "$f"
   done
 
