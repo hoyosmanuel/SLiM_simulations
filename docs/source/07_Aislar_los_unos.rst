@@ -6,8 +6,8 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 ----------------------------
 
 .. code-block:: bash
-
-    fixed.sh
+    cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
+    nano fixed.sh
 
 .. code-block:: bash
     
@@ -18,11 +18,11 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
     #SBATCH --partition=nocona
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
-    #SBATCH --array=1-1000%50
+    #SBATCH --array=1-500%50
     
-    cd /lustre/scratch/mhoyosro/project1/SLIM/MAY_06_output/logs || exit
+    cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs || exit
     
-    f=$(printf "MA06slim_24189166_%d.out" "$SLURM_ARRAY_TASK_ID")
+    f=$(printf "REslim_24210459_%d.out" "$SLURM_ARRAY_TASK_ID")
     
     grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
 
