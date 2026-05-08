@@ -100,6 +100,12 @@ B) Eliminar el espacio que hay debajo del encabezado en cada archivo
 3) Código python para contar los TEs que son fijos osea que tienen 1.00 en la poblacion
 ----------------------------------------------------------------------------------------
 
+
+A) Crear el código python
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+
+
 En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion total
 
 .. code-block:: bash
@@ -223,29 +229,34 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 
 	print(f"Done: {outfile}")
 
+
+B) Crear el código para correr el código 
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+
 .. code-block:: bash
 
-  nano count_array.sh
+  nano count_TEs_array.sh
   
 .. code-block:: bash
 
   #!/bin/bash
   #SBATCH --job-name=tbls2
-  #SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/logs/count_logs/%x_%A_%a.out
-  #SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/logs/count_logs/%x_%A_%a.err
+  #SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/count_logs/%x_%A_%a.out
+  #SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/count_logs/%x_%A_%a.err
   #SBATCH --partition=nocona
   #SBATCH --nodes=1
   #SBATCH --ntasks=1
-  #SBATCH --array=1-1000%50
+  #SBATCH --array=1-500%50
   
-  cd /lustre/scratch/mhoyosro/project1/SLIM/iguales2_output || exit 1
+  cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output || exit 1
   
-  mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/logs/count_logs
+  mkdir -p /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/count_logs
   
   . $HOME/conda/etc/profile.d/conda.sh
   conda activate biopython
 
-  python count_one.py ${SLURM_ARRAY_TASK_ID}
+  python count_TEs.py ${SLURM_ARRAY_TASK_ID}
 
 
 
