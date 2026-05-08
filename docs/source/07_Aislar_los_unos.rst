@@ -248,10 +248,6 @@ B) Crear el código para correr el código
 
 
 
-
-
-
-
 6) ahora vamos a juntar datos de riqueza de TEs y de Ne por poblacion.
 ----------------------------------------------------------------------
 
@@ -263,110 +259,61 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 
 .. code-block:: bash
 
-  #!/bin/bash
-  #SBATCH --job-name=TEs
-  #SBATCH --output=%x.%j.out
-  #SBATCH --error=%x.%j.err
-  #SBATCH --partition=nocona
-  #SBATCH --nodes=1
-  #SBATCH --ntasks=1
-  
-  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata"
-  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/logs/final_counts"
-  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/merged_tables"
-  
-  mkdir -p "$OUT_DIR"
-  
-  for nefile in "$NE_DIR"/DEC_3_rep*.txt
-  do
-      rep=$(basename "$nefile" .txt | sed -E 's/^DEC_3_rep([0-9]+)$/\1/')
-      tefile="$TE_DIR/DEC_3_rep${rep}.counts.tsv"
-      outfile="$OUT_DIR/DEC_3_rep${rep}.merged.tsv"
-  
-      if [ ! -f "$tefile" ]; then
-          echo "Missing counts file for replicate $rep"
-          continue
-      fi
-  
-      awk 'BEGIN{FS=OFS="\t"}
-           NR==FNR{
-               if (FNR==1) next
-               te[$1]=$0
-               next
-           }
-           FNR==1{
-               print $0, "DNA_p1","DNA_p2","DNA_p3","DNA_p4","RNA_p1","RNA_p2","RNA_p3","RNA_p4"
-               next
-           }
-           {
-               if ($1 in te) {
-                   split(te[$1], a, FS)
-                   print $0, a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9]
-               }
-           }' "$tefile" "$nefile" > "$outfile"
-  
-      echo "Done: $outfile"
-  done
+	#!/bin/bash
+	#SBATCH --job-name=TEs
+	#SBATCH --output=%x.%j.out
+	#SBATCH --error=%x.%j.err
+	#SBATCH --partition=nocona
+	#SBATCH --nodes=1
+	#SBATCH --ntasks=1
+	
+	NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/REAL_output"
+	TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/final_counts"
+	OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/merged_tables"
+	
+	mkdir -p "$OUT_DIR"
+	
+	for nefile in "$NE_DIR"/REAL_rep*.txt
+	do
+	    rep=$(basename "$nefile" .txt | sed -E 's/^REAL_rep([0-9]+)$/\1/')
+	    tefile="$TE_DIR/REAL_rep${rep}.TEcounts.tsv"
+	    outfile="$OUT_DIR/REAL_rep${rep}.NETEmerged.tsv"
+	
+	    if [ ! -f "$tefile" ]; then
+	        echo "Missing TEcounts file for replicate $rep"
+	        continue
+	    fi
+	
+	    awk 'BEGIN{FS=OFS="\t"}
+	        NR==FNR {
+	            if (FNR==1) {
+	                te_header = ""
+	                for (i=2; i<=NF; i++) {
+	                    te_header = te_header OFS $i
+	                }
+	                next
+	            }
+	
+	            te[$1] = ""
+	            for (i=2; i<=NF; i++) {
+	                te[$1] = te[$1] OFS $i
+	            }
+	            next
+	        }
+	
+	        FNR==1 {
+	            print $0 te_header
+	            next
+	        }
+	
+	        {
+	            if ($1 in te) {
+	                print $0 te[$1]
+	            }
+	        }
+	    ' "$tefile" "$nefile" > "$outfile"
+	
+	    echo "Done: $outfile"
+	done
 
-
-7) ahora vamos a juntar datos de riqueza de TEs y de Ne por poblacion.
-----------------------------------------------------------------------
-
-Aca depende de como esten organizadas tus carpetas pero lo importante es juntar las dos tablas que salen de cada replica:
-
-.. code-block:: bash
-
-  nano merge2.sh
-
-.. code-block:: bash
-  
-  #!/bin/bash
-  #SBATCH --job-name=TEs
-  #SBATCH --output=%x.%j.out
-  #SBATCH --error=%x.%j.err
-  #SBATCH --partition=nocona
-  #SBATCH --nodes=1
-  #SBATCH --ntasks=1
-  
-  NE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata"
-  TE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/ABR_28_output/logs/final_counts
-  OUT_DIR="/lustre/scratch/mhoyosro/project1/SLIM/SLIMdata/merged_tables"
-  
-  mkdir -p "$OUT_DIR"
-  
-  for nefile in "$NE_DIR"/DEC_3_rep*.txt
-  do
-      rep=$(basename "$nefile" .txt | sed -E 's/^DEC_3_rep([0-9]+)$/\1/')
-      tefile="$TE_DIR/DEC_3_rep${rep}.TEcounts.tsv"
-      outfile="$OUT_DIR/DEC_3_rep${rep}.NETEmerged.tsv"
-  
-      if [ ! -f "$tefile" ]; then
-          echo "Missing TEcounts file for replicate $rep"
-          continue
-      fi
-  
-      awk 'BEGIN{FS=OFS="\t"}
-           NR==FNR{
-               if (FNR==1) next
-               te[$1]=$0
-               next
-           }
-           FNR==1{
-               print $0, \
-                     "DNA_p1_Total","DNA_p1_fijos","DNA_p2_Total","DNA_p2_fijos","DNA_p3_Total","DNA_p3_fijos","DNA_p4_Total","DNA_p4_fijos", \
-                     "RNA_p1_Total","RNA_p1_fijos","RNA_p2_Total","RNA_p2_fijos","RNA_p3_Total","RNA_p3_fijos","RNA_p4_Total","RNA_p4_fijos"
-               next
-           }
-           {
-               if ($1 in te) {
-                   split(te[$1], a, FS)
-                   print $0, \
-                         a[2],a[3],a[4],a[5],a[6],a[7],a[8],a[9], \
-                         a[10],a[11],a[12],a[13],a[14],a[15],a[16],a[17]
-               }
-           }' "$tefile" "$nefile" > "$outfile"
-  
-      echo "Done: $outfile"
-  done
-
-
+ 
