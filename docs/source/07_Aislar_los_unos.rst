@@ -6,25 +6,26 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 ----------------------------
 
 .. code-block:: bash
- cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
-    nano fixed.sh
+ 
+cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
+nano fixed.sh
 
 .. code-block:: bash
     
-    #!/bin/bash
-    #SBATCH --job-name=fixed
-    #SBATCH --output=%x.%A_%a.out
-    #SBATCH --error=%x.%A_%a.err
-    #SBATCH --partition=nocona
-    #SBATCH --nodes=1
-    #SBATCH --ntasks=1
-    #SBATCH --array=1-500%50
-    
-    cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs || exit
-    
-    f=$(printf "REslim_24210459_%d.out" "$SLURM_ARRAY_TASK_ID")
-    
-    grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
+ #!/bin/bash
+ #SBATCH --job-name=fixed
+ #SBATCH --output=%x.%A_%a.out
+ #SBATCH --error=%x.%A_%a.err
+ #SBATCH --partition=nocona
+ #SBATCH --nodes=1
+ #SBATCH --ntasks=1
+ #SBATCH --array=1-500%50
+ 
+ cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs || exit
+ 
+ f=$(printf "REslim_24210459_%d.out" "$SLURM_ARRAY_TASK_ID")
+     
+ grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
 
 2) Rum the simulation
 ------------------------
