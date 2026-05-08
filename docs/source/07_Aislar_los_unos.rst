@@ -6,7 +6,7 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
 ----------------------------
 
 .. code-block:: bash
-    cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
+ cd /lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs
     nano fixed.sh
 
 .. code-block:: bash
@@ -25,10 +25,6 @@ VII. Voy a cambiar la cantidad inicial de una de las clases de TEs de 50 a 200
     f=$(printf "REslim_24210459_%d.out" "$SLURM_ARRAY_TASK_ID")
     
     grep 'frequency 1.000' "$f" > "${f%.out}.fixed.txt"
-
-
-
-  ////////////////////////////////////////////// DEFINE CONDITIONS OF THE GENOME  
 
 2) Rum the simulation
 ------------------------
