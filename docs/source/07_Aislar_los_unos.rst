@@ -783,7 +783,6 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 9) Hacer una tabla con valores shanon de los TEs fijos y desactivados
 ----------------------------------------------------------------------
 
-
 A) Crear el código python
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -895,3 +894,164 @@ A) Correrolo
 	conda activate biopython
 	
 	python make_disabledTE_shannon_one.py ${SLURM_ARRAY_TASK_ID}
+
+
+
+
+
+
+10) aDIBUJAR OTRA VEZ
+----------------------------------------------------------------------
+
+.. code-block:: bash
+
+  . $HOME/conda/etc/profile.d/conda.sh
+  conda activate biopython
+  iphyton
+
+.. code-block:: python
+
+	import pandas as pd
+	import matplotlib.pyplot as plt
+	import glob
+	import numpy as np
+	from matplotlib.lines import Line2D
+	
+	files = sorted(glob.glob("REAL_rep*.disabledTE_Shannon.tsv"))
+	populations = ["p1", "p2", "p3", "p4"]
+	
+	print(f"Files found: {len(files)}")
+	
+	if len(files) == 0:
+	    raise FileNotFoundError("No se encontraron archivos REAL_rep*.disabledTE_Shannon.tsv")
+	
+	plt.style.use("default")
+	plt.rcParams.update({
+	    "figure.dpi": 120,
+	    "savefig.dpi": 600,
+	    "font.size": 11,
+	    "axes.labelsize": 12,
+	    "axes.titlesize": 12,
+	    "xtick.labelsize": 10,
+	    "ytick.labelsize": 10,
+	})
+	
+	# -----------------------------
+	# Global limits
+	# -----------------------------
+	global_xmax = 0
+	global_ratio_max = 0
+	
+	for f in files:
+	    df = pd.read_csv(f, sep="\t")
+	    df.columns = df.columns.str.strip()
+	
+	    df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+	    df = df.dropna(subset=["Generation"])
+	
+	    global_xmax = max(global_xmax, df["Generation"].max())
+	
+	    for pop in populations:
+	        col = f"NeN_{pop}_over_SHANNON_{pop}"
+	
+	        if col not in df.columns:
+	            print(f"Warning: missing column {col} in {f}")
+	            continue
+	
+	        vals = pd.to_numeric(df[col], errors="coerce").replace(0, np.nan)
+	
+	        if vals.notna().any():
+	            global_ratio_max = max(global_ratio_max, vals.max())
+	
+	RATIO_YMAX = global_ratio_max * 1.05
+	
+	# -----------------------------
+	# Plot one graph per population
+	# -----------------------------
+	for pop in populations:
+	
+	    ratio_col = f"NeN_{pop}_over_SHANNON_{pop}"
+	
+	    fig, ax = plt.subplots(
+	        figsize=(9, 4.5),
+	        constrained_layout=True
+	    )
+	
+	    fig.patch.set_alpha(0)
+	
+	    all_ratios = []
+	
+	    for f in files:
+	        df = pd.read_csv(f, sep="\t")
+	        df.columns = df.columns.str.strip()
+	
+	        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+	        df = df.dropna(subset=["Generation"])
+	        df["Generation"] = df["Generation"].astype(int)
+	        df = df.set_index("Generation")
+	
+	        if ratio_col not in df.columns:
+	            continue
+	
+	        ratio_vals = pd.to_numeric(df[ratio_col], errors="coerce").replace(0, np.nan)
+	
+	        generation = df.index
+	
+	        ax.plot(
+	            generation,
+	            ratio_vals,
+	            color="0.65",
+	            alpha=0.25,
+	            linewidth=0.6
+	        )
+	
+	        all_ratios.append(ratio_vals)
+	
+	    if len(all_ratios) == 0:
+	        print(f"No data for {pop}")
+	        plt.close()
+	        continue
+	
+	    all_ratios = pd.concat(all_ratios, axis=1)
+	    mean_ratio = all_ratios.mean(axis=1, skipna=True).sort_index()
+	
+	    ax.plot(
+	        mean_ratio.index,
+	        mean_ratio,
+	        color="black",
+	        linewidth=2
+	    )
+	
+	    ax.set_ylabel(r"$N_{eN}$ / Shannon")
+	    ax.set_xlabel("Generations")
+	    ax.set_title(f"{pop}: neutral Ne relative to disabled fixed TE Shannon diversity")
+	
+	    ax.set_ylim(0, RATIO_YMAX)
+	    ax.set_xlim(global_xmax, 0)
+	
+	    ax.spines["top"].set_visible(False)
+	    ax.spines["right"].set_visible(False)
+	    ax.set_facecolor("none")
+	    ax.grid(axis="y", color="0.9", linewidth=0.7)
+	
+	    ax.legend(
+	        handles=[
+	            Line2D([0], [0], color="0.65", lw=1, alpha=0.5, label="Replicates"),
+	            Line2D([0], [0], color="black", lw=2, label="Mean")
+	        ],
+	        frameon=False,
+	        loc="upper left",
+	        bbox_to_anchor=(1.01, 1.0)
+	    )
+	
+	    base = f"{pop}_NeN_over_disabledTE_Shannon"
+	
+	    plt.savefig(f"{base}.png", bbox_inches="tight", transparent=True)
+	    plt.savefig(f"{base}.svg", bbox_inches="tight", transparent=True)
+	    plt.savefig(f"{base}.pdf", bbox_inches="tight", transparent=True)
+	
+	    plt.close()
+	
+	    print(f"Saved plot for {pop}")
+	
+	print("Done.")
