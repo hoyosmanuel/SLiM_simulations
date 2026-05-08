@@ -63,26 +63,27 @@ Pero vamos a correr esa simulacion 100 veces para podamos sacar algo de ahí
 A) En todos los archivos resultantes voy a reemplazar estos valores por el numero 0
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+
 .. code-block:: bash
-  
-  sed -i \
-  -e 's/p1.census=0/0/g' \
-  -e 's/p1.Ne=0/0/g' \
-  -e 's/p1.NeN=0/0/g' \
-  -e 's/p2.census=0/0/g' \
-  -e 's/p2.Ne=0/0/g' \
-  -e 's/p2.NeN=0/0/g' \
-  -e 's/p3.census=0/0/g' \
-  -e 's/p3.Ne=0/0/g' \
-  -e 's/p3.NeN=0/0/g' \
-  -e 's/p4.census=0/0/g' \
-  -e 's/p4.Ne=0/0/g' \
-  -e 's/p4.NeN=0/0/g' \
-		-e 's/G_ratio_p1=0/0/g' \ 
-		-e 's/G_ratio_p2=0/0/g' \ 
-		-e 's/G_ratio_p3=0/0/g' \ 
-		-e 's/G_ratio_p4=0/0/g' \ 
- REAL_rep*.txt
+
+	sed -i \
+	-e 's/p1.census=0/0/g' \
+	-e 's/p1.Ne=0/0/g' \
+	-e 's/p1.NeN=0/0/g' \
+	-e 's/p2.census=0/0/g' \
+	-e 's/p2.Ne=0/0/g' \
+	-e 's/p2.NeN=0/0/g' \
+	-e 's/p3.census=0/0/g' \
+	-e 's/p3.Ne=0/0/g' \
+	-e 's/p3.NeN=0/0/g' \
+	-e 's/p4.census=0/0/g' \
+	-e 's/p4.Ne=0/0/g' \
+	-e 's/p4.NeN=0/0/g' \
+	-e 's/G_ratio_p1=0/0/g' \ 
+	-e 's/G_ratio_p2=0/0/g' \ 
+	-e 's/G_ratio_p3=0/0/g' \ 
+	-e 's/G_ratio_p4=0/0/g' \ 
+	REAL_rep*.txt
 
 B) Eliminar el espacio que hay debajo del encabezado en cada archivo
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
