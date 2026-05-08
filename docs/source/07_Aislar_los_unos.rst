@@ -104,104 +104,125 @@ En este caso vamos a tener en cuenta los TEs que tienen fijacion 1 o fijacion to
 
 .. code-block:: bash
 
-  nano count_one.py
+  nano count_TEs.py
 
 .. code-block:: bash
 
-  import re
-  import sys
-  from pathlib import Path
-  
-  INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/logs")
-  OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/iguales2_output/logs/final_counts")
-  OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-  
-  task_id = int(sys.argv[1])
-  
-  logfiles = sorted(INPUT_DIR.glob("IGU2slim_*.out"))
-  
-  if task_id < 1 or task_id > len(logfiles):
-      raise ValueError(f"Task ID {task_id} is outside range 1-{len(logfiles)}")
-  
-  logfile = logfiles[task_id - 1]
-  
-  generation_pattern = re.compile(r'"Generation:\s+(\d+)')
-  te_pattern = re.compile(r'^(DNA|RNA)_TE_p([1-4]) at .*frequency ([0-9]+\.[0-9]+)')
-  
-  header = [
-      "Generation",
-      "DNA_p1_Total", "DNA_p1_fijos",
-      "DNA_p2_Total", "DNA_p2_fijos",
-      "DNA_p3_Total", "DNA_p3_fijos",
-      "DNA_p4_Total", "DNA_p4_fijos",
-      "RNA_p1_Total", "RNA_p1_fijos",
-      "RNA_p2_Total", "RNA_p2_fijos",
-      "RNA_p3_Total", "RNA_p3_fijos",
-      "RNA_p4_Total", "RNA_p4_fijos",
-  ]
-  
-  def make_empty_counts():
-      return {
-  	f"{te_type}_p{pop}_{kind}": 0
-          for te_type in ["DNA", "RNA"]
-          for pop in ["1", "2", "3", "4"]
-          for kind in ["Total", "fijos"]
-      }
-  
-  rep = logfile.stem.split("_")[-1]
-  outfile = OUTPUT_DIR / f"IGU2_0.01_rep{rep}.TEcounts.tsv"
-  
-  current_gen = None
-  counts = make_empty_counts()
-  
-  with logfile.open("r") as f, outfile.open("w") as out:
-      out.write("\t".join(header) + "\n")
-  
-      for line in f:
-          line = line.strip()
-  
-          gen_match = generation_pattern.search(line)
-          if gen_match:
-              new_gen = int(gen_match.group(1))
-  
-              if current_gen is None:
-                  current_gen = new_gen
-  
-              elif new_gen != current_gen:
-                  row = [current_gen]
-                  for te_type in ["DNA", "RNA"]:
-                      for pop in ["1", "2", "3", "4"]:
-                          row.append(counts[f"{te_type}_p{pop}_Total"])
-                          row.append(counts[f"{te_type}_p{pop}_fijos"])
-  
-                  out.write("\t".join(map(str, row)) + "\n")
-  
-                  current_gen = new_gen
-                  counts = make_empty_counts()
-  
-          te_match = te_pattern.match(line)
-          if te_match:
-              te_type = te_match.group(1)
-              pop = te_match.group(2)
-              freq = te_match.group(3)
-  
-              counts[f"{te_type}_p{pop}_Total"] += 1
-  
-              if freq == "1.000":
-                  counts[f"{te_type}_p{pop}_fijos"] += 1
-  
-      if current_gen is not None:
-          row = [current_gen]
-          for te_type in ["DNA", "RNA"]:
-              for pop in ["1", "2", "3", "4"]:
-                  row.append(counts[f"{te_type}_p{pop}_Total"])
-                  row.append(counts[f"{te_type}_p{pop}_fijos"])
-  
-          out.write("\t".join(map(str, row)) + "\n")
-  
-  print(f"Done: {outfile}")
+	import re
+	import sys
+	from pathlib import Path
+	
+	INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs")
+	OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/final_counts")
+	OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+	
+	task_id = int(sys.argv[1])
+	
+	logfiles = sorted(INPUT_DIR.glob("REslim_*.out"))
+	
+	if task_id < 1 or task_id > len(logfiles):
+	    raise ValueError(f"Task ID {task_id} is outside range 1-{len(logfiles)}")
+	
+	logfile = logfiles[task_id - 1]
+	
+	generation_pattern = re.compile(r'"Generation:\s+(\d+)')
+	active_header_pattern = re.compile(r"Active (DNA|RNA)_TEs in population ([1-4]):")
+	disabled_header_pattern = re.compile(r"Completely disabled (DNA|RNA) TEs in p([1-4]):")
+	
+	te_pattern = re.compile(
+	    r"^\s*(DNA|RNA)_TE_p([1-4]) at .*frequency ([0-9]+\.[0-9]+)"
+	)
+	
+	metrics = ["Total", "fixed", "fixed_active", "fixed_disabled"]
+	
+	header = ["Generation"]
+	for te_type in ["DNA", "RNA"]:
+	    for pop in ["1", "2", "3", "4"]:
+	        for metric in metrics:
+	            header.append(f"{te_type}_p{pop}_{metric}")
+	
+	def make_empty_counts():
+	    return {
+	        f"{te_type}_p{pop}_{metric}": 0
+	        for te_type in ["DNA", "RNA"]
+	        for pop in ["1", "2", "3", "4"]
+	        for metric in metrics
+	    }
+	
+	rep = logfile.stem.split("_")[-1]
+	outfile = OUTPUT_DIR / f"REAL_rep{rep}.TEcounts.tsv"
+	
+	current_gen = None
+	counts = make_empty_counts()
+	
+	# Tracks whether current TE lines are active or disabled
+	current_status = None   # "active" or "disabled"
+	
+	def write_row(out, generation, counts):
+	    row = [generation]
+	    for te_type in ["DNA", "RNA"]:
+	        for pop in ["1", "2", "3", "4"]:
+	            for metric in metrics:
+	                row.append(counts[f"{te_type}_p{pop}_{metric}"])
+	    out.write("\t".join(map(str, row)) + "\n")
+	
+	with logfile.open("r") as f, outfile.open("w") as out:
+	    out.write("\t".join(header) + "\n")
+	
+	    for line in f:
+	        line = line.strip()
+	
+	        gen_match = generation_pattern.search(line)
+	        if gen_match:
+	            new_gen = int(gen_match.group(1))
+	
+	            if current_gen is None:
+	                current_gen = new_gen
+	
+	            elif new_gen != current_gen:
+	                write_row(out, current_gen, counts)
+	
+	                current_gen = new_gen
+	                counts = make_empty_counts()
+	
+	            current_status = None
+	            continue
+	
+	        active_header = active_header_pattern.search(line)
+	        if active_header:
+	            current_status = "active"
+	            continue
+	
+	        disabled_header = disabled_header_pattern.search(line)
+	        if disabled_header:
+	            current_status = "disabled"
+	            continue
+	
+	        te_match = te_pattern.match(line)
+	        if te_match and current_status is not None:
+	            te_type = te_match.group(1)
+	            pop = te_match.group(2)
+	            freq = te_match.group(3)
+	
+	            prefix = f"{te_type}_p{pop}"
+	
+	            # Total includes active + disabled
+	            counts[f"{prefix}_Total"] += 1
+	
+	            if freq == "1.000":
+	                counts[f"{prefix}_fixed"] += 1
+	
+	                if current_status == "active":
+	                    counts[f"{prefix}_fixed_active"] += 1
+	
+	                elif current_status == "disabled":
+	                    counts[f"{prefix}_fixed_disabled"] += 1
+	
+	    if current_gen is not None:
+	        write_row(out, current_gen, counts)
 
-  
+print(f"Done: {outfile}")
+
 .. code-block:: bash
 
   nano count_array.sh
