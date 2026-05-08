@@ -241,7 +241,7 @@ B) Crear el código para correr el código
 .. code-block:: bash
 
   #!/bin/bash
-  #SBATCH --job-name=tbls2
+  #SBATCH --job-name=TE-ct
   #SBATCH --output=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/count_logs/%x_%A_%a.out
   #SBATCH --error=/lustre/scratch/mhoyosro/project1/SLIM/REAL_output/logs/count_logs/%x_%A_%a.err
   #SBATCH --partition=nocona
