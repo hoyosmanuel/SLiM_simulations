@@ -355,31 +355,33 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    "ytick.labelsize": 10,
 	})
 	
+	# -----------------------------
+	# Global limits
+	# -----------------------------
 	global_xmax = 0
 	global_census_max = 0
 	global_nen_max = 0
 	global_te_total_max = 0
-	global_te_fixed_max = 0
+	global_fixed_active_max = 0
+	global_fixed_disabled_max = 0
 	
 	for f in files:
 	    df = pd.read_csv(f, sep="\t")
-	    global_xmax = max(global_xmax, df["Generation"].max())
+	    global_xmax = max(global_xmax, pd.to_numeric(df["Generation"], errors="coerce").max())
 	
 	    for pop in populations:
-	        cols = [
-	            f"Census_{pop}",
-	            f"NeN_{pop}",
-	            f"DNA_{pop}_Total",
-	            f"RNA_{pop}_Total",
-	            f"DNA_{pop}_fixed",
-	            f"DNA_{pop}_fixed_active",
-	            f"DNA_{pop}_fixed_disabled",
-	            f"RNA_{pop}_fixed",
-	            f"RNA_{pop}_fixed_active",
-	            f"RNA_{pop}_fixed_disabled",
-	        ]
+	        cols = {
+	            "census": f"Census_{pop}",
+	            "nen": f"NeN_{pop}",
+	            "dna_total": f"DNA_{pop}_Total",
+	            "rna_total": f"RNA_{pop}_Total",
+	            "dna_fixed_active": f"DNA_{pop}_fixed_active",
+	            "rna_fixed_active": f"RNA_{pop}_fixed_active",
+	            "dna_fixed_disabled": f"DNA_{pop}_fixed_disabled",
+	            "rna_fixed_disabled": f"RNA_{pop}_fixed_disabled",
+	        }
 	
-	        for col in cols:
+	        for key, col in cols.items():
 	            if col not in df.columns:
 	                print(f"Warning: missing column {col} in {f}")
 	                continue
@@ -389,20 +391,26 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	            if vals.notna().any():
 	                max_val = vals.max()
 	
-	                if col.startswith("Census"):
+	                if key == "census":
 	                    global_census_max = max(global_census_max, max_val)
-	                elif col.startswith("NeN"):
+	                elif key == "nen":
 	                    global_nen_max = max(global_nen_max, max_val)
-	                elif "Total" in col:
+	                elif key in ["dna_total", "rna_total"]:
 	                    global_te_total_max = max(global_te_total_max, max_val)
-	                elif "fixed" in col:
-	                    global_te_fixed_max = max(global_te_fixed_max, max_val)
+	                elif key in ["dna_fixed_active", "rna_fixed_active"]:
+	                    global_fixed_active_max = max(global_fixed_active_max, max_val)
+	                elif key in ["dna_fixed_disabled", "rna_fixed_disabled"]:
+	                    global_fixed_disabled_max = max(global_fixed_disabled_max, max_val)
 	
 	CENSUS_YMAX = global_census_max * 1.05
 	NEN_YMAX = global_nen_max * 1.05
 	TE_TOTAL_YMAX = global_te_total_max * 1.05
-	TE_FIXED_YMAX = global_te_fixed_max * 1.05
+	FIXED_ACTIVE_YMAX = global_fixed_active_max * 1.05
+	FIXED_DISABLED_YMAX = global_fixed_disabled_max * 1.05
 	
+	# -----------------------------
+	# Plot
+	# -----------------------------
 	for pop in populations:
 	
 	    census_col = f"Census_{pop}"
@@ -411,17 +419,15 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    dna_total_col = f"DNA_{pop}_Total"
 	    rna_total_col = f"RNA_{pop}_Total"
 	
-	    dna_fixed_col = f"DNA_{pop}_fixed"
 	    dna_fixed_active_col = f"DNA_{pop}_fixed_active"
-	    dna_fixed_disabled_col = f"DNA_{pop}_fixed_disabled"
-	
-	    rna_fixed_col = f"RNA_{pop}_fixed"
 	    rna_fixed_active_col = f"RNA_{pop}_fixed_active"
+	
+	    dna_fixed_disabled_col = f"DNA_{pop}_fixed_disabled"
 	    rna_fixed_disabled_col = f"RNA_{pop}_fixed_disabled"
 	
-	    fig, (ax0, ax1, ax2, ax3) = plt.subplots(
-	        4, 1,
-	        figsize=(10, 13),
+	    fig, (ax0, ax1, ax2, ax3, ax4) = plt.subplots(
+	        5, 1,
+	        figsize=(10, 15),
 	        sharex=True,
 	        constrained_layout=True
 	    )
@@ -432,13 +438,9 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    all_nen = []
 	    all_dna_total = []
 	    all_rna_total = []
-	
-	    all_dna_fixed = []
 	    all_dna_fixed_active = []
-	    all_dna_fixed_disabled = []
-	
-	    all_rna_fixed = []
 	    all_rna_fixed_active = []
+	    all_dna_fixed_disabled = []
 	    all_rna_fixed_disabled = []
 	
 	    for f in files:
@@ -457,54 +459,51 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	        dna_total_vals = pd.to_numeric(df[dna_total_col], errors="coerce").replace(0, np.nan)
 	        rna_total_vals = pd.to_numeric(df[rna_total_col], errors="coerce").replace(0, np.nan)
 	
-	        dna_fixed_vals = pd.to_numeric(df[dna_fixed_col], errors="coerce").replace(0, np.nan)
 	        dna_fixed_active_vals = pd.to_numeric(df[dna_fixed_active_col], errors="coerce").replace(0, np.nan)
-	        dna_fixed_disabled_vals = pd.to_numeric(df[dna_fixed_disabled_col], errors="coerce").replace(0, np.nan)
-	
-	        rna_fixed_vals = pd.to_numeric(df[rna_fixed_col], errors="coerce").replace(0, np.nan)
 	        rna_fixed_active_vals = pd.to_numeric(df[rna_fixed_active_col], errors="coerce").replace(0, np.nan)
+	
+	        dna_fixed_disabled_vals = pd.to_numeric(df[dna_fixed_disabled_col], errors="coerce").replace(0, np.nan)
 	        rna_fixed_disabled_vals = pd.to_numeric(df[rna_fixed_disabled_col], errors="coerce").replace(0, np.nan)
 	
+	        # Replicate lines
 	        ax0.plot(generation, census_vals, color="0.65", alpha=0.25, linewidth=0.6)
 	        ax1.plot(generation, nen_vals, color="0.6", alpha=0.25, linewidth=0.6)
 	
-	        ax2.plot(generation, dna_total_vals, color="pink", alpha=0.20, linewidth=0.6)
-	        ax2.plot(generation, rna_total_vals, color="skyblue", alpha=0.20, linewidth=0.6)
+	        ax2.plot(generation, dna_total_vals, color="pink", alpha=0.18, linewidth=0.6)
+	        ax2.plot(generation, rna_total_vals, color="skyblue", alpha=0.18, linewidth=0.6)
 	
-	        ax3.plot(generation, dna_fixed_vals, color="lightcoral", alpha=0.15, linewidth=0.5)
-	        ax3.plot(generation, dna_fixed_active_vals, color="red", alpha=0.15, linewidth=0.5)
-	        ax3.plot(generation, dna_fixed_disabled_vals, color="darkred", alpha=0.15, linewidth=0.5)
+	        ax3.plot(generation, dna_fixed_active_vals, color="lightcoral", alpha=0.18, linewidth=0.6)
+	        ax3.plot(generation, rna_fixed_active_vals, color="lightskyblue", alpha=0.18, linewidth=0.6)
 	
-	        ax3.plot(generation, rna_fixed_vals, color="lightskyblue", alpha=0.15, linewidth=0.5)
-	        ax3.plot(generation, rna_fixed_active_vals, color="blue", alpha=0.15, linewidth=0.5)
-	        ax3.plot(generation, rna_fixed_disabled_vals, color="navy", alpha=0.15, linewidth=0.5)
+	        ax4.plot(generation, dna_fixed_disabled_vals, color="lightcoral", alpha=0.18, linewidth=0.6)
+	        ax4.plot(generation, rna_fixed_disabled_vals, color="lightskyblue", alpha=0.18, linewidth=0.6)
 	
+	        # Store aligned by Generation
 	        all_census.append(census_vals)
 	        all_nen.append(nen_vals)
 	
 	        all_dna_total.append(dna_total_vals)
 	        all_rna_total.append(rna_total_vals)
 	
-	        all_dna_fixed.append(dna_fixed_vals)
 	        all_dna_fixed_active.append(dna_fixed_active_vals)
-	        all_dna_fixed_disabled.append(dna_fixed_disabled_vals)
-	
-	        all_rna_fixed.append(rna_fixed_vals)
 	        all_rna_fixed_active.append(rna_fixed_active_vals)
+	
+	        all_dna_fixed_disabled.append(dna_fixed_disabled_vals)
 	        all_rna_fixed_disabled.append(rna_fixed_disabled_vals)
 	
+	    # -----------------------------
+	    # Align replicates by Generation
+	    # -----------------------------
 	    all_census = pd.concat(all_census, axis=1)
 	    all_nen = pd.concat(all_nen, axis=1)
 	
 	    all_dna_total = pd.concat(all_dna_total, axis=1)
 	    all_rna_total = pd.concat(all_rna_total, axis=1)
 	
-	    all_dna_fixed = pd.concat(all_dna_fixed, axis=1)
 	    all_dna_fixed_active = pd.concat(all_dna_fixed_active, axis=1)
-	    all_dna_fixed_disabled = pd.concat(all_dna_fixed_disabled, axis=1)
-	
-	    all_rna_fixed = pd.concat(all_rna_fixed, axis=1)
 	    all_rna_fixed_active = pd.concat(all_rna_fixed_active, axis=1)
+	
+	    all_dna_fixed_disabled = pd.concat(all_dna_fixed_disabled, axis=1)
 	    all_rna_fixed_disabled = pd.concat(all_rna_fixed_disabled, axis=1)
 	
 	    mean_census = all_census.mean(axis=1, skipna=True).sort_index()
@@ -513,47 +512,52 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    mean_dna_total = all_dna_total.mean(axis=1, skipna=True).sort_index()
 	    mean_rna_total = all_rna_total.mean(axis=1, skipna=True).sort_index()
 	
-	    mean_dna_fixed = all_dna_fixed.mean(axis=1, skipna=True).sort_index()
 	    mean_dna_fixed_active = all_dna_fixed_active.mean(axis=1, skipna=True).sort_index()
-	    mean_dna_fixed_disabled = all_dna_fixed_disabled.mean(axis=1, skipna=True).sort_index()
-	
-	    mean_rna_fixed = all_rna_fixed.mean(axis=1, skipna=True).sort_index()
 	    mean_rna_fixed_active = all_rna_fixed_active.mean(axis=1, skipna=True).sort_index()
+	
+	    mean_dna_fixed_disabled = all_dna_fixed_disabled.mean(axis=1, skipna=True).sort_index()
 	    mean_rna_fixed_disabled = all_rna_fixed_disabled.mean(axis=1, skipna=True).sort_index()
 	
+	    # Mean lines
 	    ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
 	    ax1.plot(mean_nen.index, mean_nen, color="black", linewidth=2)
 	
 	    ax2.plot(mean_dna_total.index, mean_dna_total, color="red", linewidth=2)
 	    ax2.plot(mean_rna_total.index, mean_rna_total, color="blue", linewidth=2)
 	
-	    ax3.plot(mean_dna_fixed.index, mean_dna_fixed, color="red", linewidth=2, linestyle="-")
-	    ax3.plot(mean_dna_fixed_active.index, mean_dna_fixed_active, color="red", linewidth=2, linestyle="--")
-	    ax3.plot(mean_dna_fixed_disabled.index, mean_dna_fixed_disabled, color="red", linewidth=2, linestyle=":")
+	    ax3.plot(mean_dna_fixed_active.index, mean_dna_fixed_active, color="red", linewidth=2)
+	    ax3.plot(mean_rna_fixed_active.index, mean_rna_fixed_active, color="blue", linewidth=2)
 	
-	    ax3.plot(mean_rna_fixed.index, mean_rna_fixed, color="blue", linewidth=2, linestyle="-")
-	    ax3.plot(mean_rna_fixed_active.index, mean_rna_fixed_active, color="blue", linewidth=2, linestyle="--")
-	    ax3.plot(mean_rna_fixed_disabled.index, mean_rna_fixed_disabled, color="blue", linewidth=2, linestyle=":")
+	    ax4.plot(mean_dna_fixed_disabled.index, mean_dna_fixed_disabled, color="red", linewidth=2, linestyle=":")
+	    ax4.plot(mean_rna_fixed_disabled.index, mean_rna_fixed_disabled, color="blue", linewidth=2, linestyle=":")
 	
+	    # Labels
 	    ax0.set_ylabel("Census")
 	    ax1.set_ylabel(r"$N_{eN}$")
 	    ax2.set_ylabel("TE counts")
-	    ax3.set_ylabel("Fixed TEs")
-	    ax3.set_xlabel("Generations")
+	    ax3.set_ylabel("Fixed active TEs")
+	    ax4.set_ylabel("Fixed disabled TEs")
+	    ax4.set_xlabel("Generations")
 	
-	    ax0.set_title(f"{pop}: Census, neutral Ne, total TEs, and fixed TE status")
+	    ax0.set_title(f"{pop}: Census, neutral Ne, TE counts, active fixed TEs, disabled fixed TEs")
 	
+	    # Scales
 	    ax0.set_ylim(0, CENSUS_YMAX)
 	    ax1.set_ylim(0, NEN_YMAX)
 	    ax2.set_ylim(0, TE_TOTAL_YMAX)
-	    ax3.set_ylim(0, TE_FIXED_YMAX)
 	
-	    ax0.set_xlim(global_xmax, 0)
-	    ax1.set_xlim(global_xmax, 0)
-	    ax2.set_xlim(global_xmax, 0)
-	    ax3.set_xlim(global_xmax, 0)
+	    if FIXED_ACTIVE_YMAX > 0:
+	        ax3.set_ylim(0, FIXED_ACTIVE_YMAX)
 	
-	    for ax in (ax0, ax1, ax2, ax3):
+	    if FIXED_DISABLED_YMAX > 0:
+	        ax4.set_ylim(0, FIXED_DISABLED_YMAX)
+	
+	    # Right-to-left, ending at 0
+	    for ax in (ax0, ax1, ax2, ax3, ax4):
+	        ax.set_xlim(global_xmax, 0)
+	
+	    # Aesthetics
+	    for ax in (ax0, ax1, ax2, ax3, ax4):
 	        ax.spines["top"].set_visible(False)
 	        ax.spines["right"].set_visible(False)
 	        ax.set_facecolor("none")
@@ -562,7 +566,9 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    ax0.tick_params(axis="x", labelbottom=False)
 	    ax1.tick_params(axis="x", labelbottom=False)
 	    ax2.tick_params(axis="x", labelbottom=False)
+	    ax3.tick_params(axis="x", labelbottom=False)
 	
+	    # Legends
 	    ax0.legend(
 	        handles=[Line2D([0], [0], color="black", lw=2, label="Mean census")],
 	        frameon=False,
@@ -580,7 +586,7 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    ax2.legend(
 	        handles=[
 	            Line2D([0], [0], color="red", lw=2, label="DNA TEs total"),
-	            Line2D([0], [0], color="blue", lw=2, label="RNA TEs total")
+	            Line2D([0], [0], color="blue", lw=2, label="RNA TEs total"),
 	        ],
 	        frameon=False,
 	        loc="upper left",
@@ -589,11 +595,17 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	
 	    ax3.legend(
 	        handles=[
-	            Line2D([0], [0], color="red", lw=2, linestyle="-", label="DNA fixed total"),
-	            Line2D([0], [0], color="red", lw=2, linestyle="--", label="DNA fixed active"),
+	            Line2D([0], [0], color="red", lw=2, label="DNA fixed active"),
+	            Line2D([0], [0], color="blue", lw=2, label="RNA fixed active"),
+	        ],
+	        frameon=False,
+	        loc="upper left",
+	        bbox_to_anchor=(1.01, 1.0)
+	    )
+	
+	    ax4.legend(
+	        handles=[
 	            Line2D([0], [0], color="red", lw=2, linestyle=":", label="DNA fixed disabled"),
-	            Line2D([0], [0], color="blue", lw=2, linestyle="-", label="RNA fixed total"),
-	            Line2D([0], [0], color="blue", lw=2, linestyle="--", label="RNA fixed active"),
 	            Line2D([0], [0], color="blue", lw=2, linestyle=":", label="RNA fixed disabled"),
 	        ],
 	        frameon=False,
@@ -601,7 +613,8 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	        bbox_to_anchor=(1.01, 1.0)
 	    )
 	
-	    base = f"{pop}_Census_NeN_TEtotal_TEfixed_status_panels"
+	    # Save transparent PNG, SVG, PDF
+	    base = f"{pop}_Census_NeN_TEtotal_fixedActive_fixedDisabled_panels"
 	
 	    plt.savefig(f"{base}.png", bbox_inches="tight", transparent=True)
 	    plt.savefig(f"{base}.svg", bbox_inches="tight", transparent=True)
@@ -612,8 +625,6 @@ Aca depende de como esten organizadas tus carpetas pero lo importante es juntar 
 	    print(f"Saved plots for {pop}")
 	
 	print("Done.")
-
-
 
 
 8) ahora vamos a dibujar
