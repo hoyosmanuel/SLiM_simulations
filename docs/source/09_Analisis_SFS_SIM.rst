@@ -317,8 +317,8 @@ Lo que necesito es combertir el output gigante en una tabla operable
     # INPUT / OUTPUT DIRECTORIES
     # =============================================================================
     
-    INPUT_DIR = Path("/ruta/a/tus/outfiles")
-    OUTPUT_DIR = Path("/ruta/a/output_tables")
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/logs")
+    OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/analisis")
     
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     
