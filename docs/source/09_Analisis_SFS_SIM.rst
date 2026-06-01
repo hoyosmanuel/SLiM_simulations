@@ -403,3 +403,24 @@ Lo que necesito es combertir el output gigante en una tabla operable
         df.to_csv(outfile, index=False)
     
         print(f"Processed: {infile.name} -> {outfile.name}")
+
+
+
+3) Ver como quedaron las tablas
+-----------------------------
+
+.. code-block:: bash
+
+    cat ENT2_24309948_61.out
+
+.. csv-table:: Datos de Simulación de Elementos Transponibles
+   :header-rows: 1
+   :widths: auto
+   :data:
+
+      Generation,TE_Type,TAG,ORIGINTICK,DISABLETICK,FIXATION_METRIC,FIXATION_TICK,CARRIER_FREQ,ACTIVECOPIES,DISABLECOPIES,ACTIVE,DISABLE
+      1,DNA_TE_p1,0,1,-1,disabled75FixedTick,-1,0.012,24,0,100.0,0.0
+      1,DNA_TE_p1,1,1,-1,disabled75FixedTick,-1,0.0105,21,0,100.0,0.0
+      1,DNA_TE_p1,2,1,-1,disabled75FixedTick,-1,0.01,20,0,100.0,0.0
+      1,DNA_TE_p1,3,1,-1,disabled75FixedTick,-1,0.008,16,0,100.0,0.0
+      ... (pega el resto de tus filas aquí, manteniendo la misma indentación)
