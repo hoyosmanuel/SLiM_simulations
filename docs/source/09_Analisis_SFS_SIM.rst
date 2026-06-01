@@ -300,3 +300,106 @@ Así se ven las primeras dos generaciones (de 5000)
   Generation 2, RNA_TE_p1, tag 254, originTick 2, disabledTick -1, RNA_fixedTick -1, carrier_frequency 0.00050, active_copies 1, disabled_copies 0, active 100.00%, disabled 0.00%
   Generation 2, RNA_TE_p1, tag 255, originTick 2, disabledTick -1, RNA_fixedTick -1, carrier_frequency 0.00050, active_copies 1, disabled_copies 0, active 100.00%, disabled 0.00%
   Generation 2, RNA_TE_p1, tag 256, originTick 2, disabledTick -1, RNA_fixedTick -1, carrier_frequency 0.00050, active_copies 1, disabled_copies 0, active 100.00%, disabled 0.00%
+
+
+
+2) Crear una tabla operable
+-----------------------------
+Lo que necesito es combertir el output gigante en una tabla operable
+
+.. code-block:: python
+
+    import re
+    from pathlib import Path
+    import pandas as pd
+    
+    # =============================================================================
+    # INPUT / OUTPUT DIRECTORIES
+    # =============================================================================
+    
+    INPUT_DIR = Path("/ruta/a/tus/outfiles")
+    OUTPUT_DIR = Path("/ruta/a/output_tables")
+    
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # =============================================================================
+    # REGEX PATTERN
+    # =============================================================================
+    
+    pattern = re.compile(
+        r"Generation\s+(\d+),\s+"                  # Generation
+        r"([A-Z_]+_p\d),\s+"                      # TE_Type
+        r"tag\s+(\d+),\s+"                        # TAG
+        r"originTick\s+(-?\d+),\s+"               # ORIGINTICK
+        r"disabledTick\s+(-?\d+),\s+"             # DISABLETICK
+        r"(RNA_fixedTick|disabled75FixedTick)\s+" # DISABLING TYPE
+        r"(-?\d+),\s+"                            # N
+        r"carrier_frequency\s+([0-9.]+),\s+"      # CARRIER_FREQ
+        r"active_copies\s+(\d+),\s+"              # ACTIVECOPIES
+        r"disabled_copies\s+(\d+),\s+"            # DISABLECOPIES
+        r"active\s+([0-9.]+)%,\s+"                # ACTIVE
+        r"disabled\s+([0-9.]+)%"                  # DISABLE
+    )
+    
+    # =============================================================================
+    # PROCESS EACH .OUT FILE
+    # =============================================================================
+    
+    for infile in INPUT_DIR.glob("*.out"):
+    
+        rows = []
+    
+        with open(infile, "r") as f:
+            for line in f:
+    
+                line = line.strip()
+    
+                # Ignore demographic lines
+                if line.startswith('"'):
+                    continue
+    
+                match = pattern.search(line)
+    
+                if match:
+    
+                    (
+                        generation,
+                        te_type,
+                        tag,
+                        originTick,
+                        disableTick,
+                        disabling_type,
+                        n_value,
+                        carrier_freq,
+                        active_copies,
+                        disable_copies,
+                        active_percent,
+                        disable_percent
+                    ) = match.groups()
+    
+                    rows.append({
+                        "Generation": int(generation),
+                        "TE_Type": te_type,
+                        "TAG": int(tag),
+                        "ORIGINTICK": int(originTick),
+                        "DISABLETICK": int(disableTick),
+                        "DISABLING_TYPE": disabling_type,
+                        "N": int(n_value),
+                        "CARRIER_FREQ": float(carrier_freq),
+                        "ACTIVECOPIES": int(active_copies),
+                        "DISABLECOPIES": int(disable_copies),
+                        "ACTIVE": float(active_percent),
+                        "DISABLE": float(disable_percent)
+                    })
+    
+        # =============================================================================
+        # SAVE TABLE
+        # =============================================================================
+    
+        df = pd.DataFrame(rows)
+    
+        outfile = OUTPUT_DIR / f"{infile.stem}.csv"
+    
+        df.to_csv(outfile, index=False)
+    
+        print(f"Processed: {infile.name} -> {outfile.name}")
