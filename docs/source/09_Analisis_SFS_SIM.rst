@@ -855,7 +855,7 @@ Quiero hacer una tabla mencionando todas las generaciones
         for pop in populations:
             for te_class in ["RNA", "DNA"]:
     
-                colname = f"{te_class}_TEs_{pop}"
+                colname = f"fixed_{te_class}_TEs_{pop}"
     
                 tmp = counts[
                     (counts["POP"] == pop) &
