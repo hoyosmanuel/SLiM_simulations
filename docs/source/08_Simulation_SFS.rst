@@ -8,7 +8,7 @@ Here we simulate a large population that undergoes an initial phase of growth, r
 
 .. code-block:: bash
 
-    nano 2026.slim
+    nano entendiendo2.slim
 
 .. code-block:: SLiM
 
