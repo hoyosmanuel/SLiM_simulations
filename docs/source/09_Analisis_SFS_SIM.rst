@@ -751,56 +751,126 @@ Como lo que me interesa es hacer una perfil similar al de repeatmasker, entonces
 ------------------------------
 Así queda la tabla para la iteracion 61 `ENT2_24309948_61_fixed_unique.csv` para las primeras 50 generaciones (de 5000)
 
-.. code-block:: bash
+.. csv-table:: Datos de Simulación de TEs FIJADOS tras usar el código anterior
+   :header-rows: 1
+   :widths: auto
+   :data:
 
-    Generation,RNA_TEs_p1,DNA_TEs_p1,RNA_TEs_p2,DNA_TEs_p2,RNA_TEs_p3,DNA_TEs_p3,RNA_TEs_p4,DNA_TEs_p4
-    1,5,0,0,0,0,0,0,0
-    2,0,0,0,0,0,0,0,0
-    3,0,0,0,0,0,0,0,0
-    4,0,0,0,0,0,0,0,0
-    5,0,0,0,0,0,0,0,0
-    6,0,0,0,0,0,0,0,0
-    7,0,0,0,0,0,0,0,0
-    8,0,0,0,0,0,0,0,0
-    9,0,0,0,0,0,0,0,0
-    10,0,0,0,0,0,0,0,0
-    11,0,0,0,0,0,0,0,0
-    12,0,0,0,0,0,0,0,0
-    13,0,0,0,0,0,0,0,0
-    14,0,0,0,0,0,0,0,0
-    15,0,0,0,0,0,0,0,0
-    16,0,0,0,0,0,0,0,0
-    17,0,0,0,0,0,0,0,0
-    18,0,0,0,0,0,0,0,0
-    19,0,0,0,0,0,0,0,0
-    20,0,0,0,0,0,0,0,0
-    21,0,0,0,0,0,0,0,0
-    22,0,0,0,0,0,0,0,0
-    23,0,0,0,0,0,0,0,0
-    24,0,0,0,0,0,0,0,0
-    25,0,0,0,0,0,0,0,0
-    26,0,0,0,0,0,0,0,0
-    27,0,0,0,0,0,0,0,0
-    28,0,0,0,0,0,0,0,0
-    29,0,0,0,0,0,0,0,0
-    30,0,0,0,0,0,0,0,0
-    31,0,0,0,0,0,0,0,0
-    32,0,0,0,0,0,0,0,0
-    33,0,0,0,0,0,0,0,0
-    34,0,0,0,0,0,0,0,0
-    35,0,0,0,0,0,0,0,0
-    36,0,0,0,0,0,0,0,0
-    37,0,0,0,0,0,0,0,0
-    38,0,0,0,0,0,0,0,0
-    39,0,0,0,0,0,0,0,0
-    40,0,0,0,0,0,0,0,0
-    41,0,0,0,0,0,0,0,0
-    42,0,0,0,0,0,0,0,0
-    43,0,0,0,0,0,0,0,0
-    44,0,0,0,0,0,0,0,0
-    45,0,0,0,0,0,0,0,0
-    46,0,0,0,0,0,0,0,0
-    47,0,0,0,0,0,0,0,0
-    48,0,0,0,0,0,0,0,0
-    49,0,0,0,0,0,0,0,0
-    50,0,0,0,0,0,0,0,0
+        Generation,TE_Type,TAG,ORIGINTICK,DISABLETICK,FIXATION_METRIC,FIXATION_TICK,CARRIER_FREQ,ACTIVECOPIES,DISABLECOPIES,ACTIVE,DISABLE,SourceFile
+        1075,DNA_TE_p2,44,1,1,disabled75FixedTick,1075,1.0,0,202,0.0,100.0,ENT2_24309948_61.csv
+        1047,DNA_TE_p3,44,1,1,disabled75FixedTick,1047,1.0,0,212,0.0,100.0,ENT2_24309948_61.csv
+        1230,DNA_TE_p4,40,1,46,disabled75FixedTick,1230,1.0,0,200,0.0,100.0,ENT2_24309948_61.csv
+        1063,DNA_TE_p4,44,1,1,disabled75FixedTick,1063,1.0,0,204,0.0,100.0,ENT2_24309948_61.csv
+        475,RNA_TE_p1,94,1,-1,RNA_fixedTick,475,1.0,1951,49,97.55,2.45,ENT2_24309948_61.csv
+        1,RNA_TE_p1,95,1,-1,RNA_fixedTick,1,1.0,2000,0,100.0,0.0,ENT2_24309948_61.csv
+        1,RNA_TE_p1,96,1,-1,RNA_fixedTick,1,1.0,2000,0,100.0,0.0,ENT2_24309948_61.csv
+        1,RNA_TE_p1,97,1,-1,RNA_fixedTick,1,1.0,2000,0,100.0,0.0,ENT2_24309948_61.csv
+        1,RNA_TE_p1,98,1,-1,RNA_fixedTick,1,1.0,1999,1,99.95,0.05,ENT2_24309948_61.csv
+        1,RNA_TE_p1,99,1,-1,RNA_fixedTick,1,1.0,2000,0,100.0,0.0,ENT2_24309948_61.csv
+        1075,RNA_TE_p2,70,1,393,RNA_fixedTick,1075,1.0,0,202,0.0,100.0,ENT2_24309948_61.csv
+        1249,RNA_TE_p2,83,1,46,RNA_fixedTick,1249,1.0,0,200,0.0,100.0,ENT2_24309948_61.csv
+        1046,RNA_TE_p2,94,1,-1,RNA_fixedTick,1046,1.0,12,202,5.61,94.39,ENT2_24309948_61.csv
+        1046,RNA_TE_p2,95,1,-1,RNA_fixedTick,1046,1.0,190,24,88.79,11.21,ENT2_24309948_61.csv
+        1046,RNA_TE_p2,96,1,-1,RNA_fixedTick,1046,1.0,212,2,99.07,0.93,ENT2_24309948_61.csv
+        1046,RNA_TE_p2,97,1,131,RNA_fixedTick,1046,1.0,0,214,0.0,100.0,ENT2_24309948_61.csv
+        1046,RNA_TE_p2,98,1,-1,RNA_fixedTick,1046,1.0,131,83,61.21,38.79,ENT2_24309948_61.csv
+        1046,RNA_TE_p2,99,1,-1,RNA_fixedTick,1046,1.0,212,2,99.07,0.93,ENT2_24309948_61.csv
+        1249,RNA_TE_p2,3838,182,-1,RNA_fixedTick,1249,1.0,200,0,100.0,0.0,ENT2_24309948_61.csv
+        1622,RNA_TE_p2,16232,1395,-1,RNA_fixedTick,1622,1.0,200,0,100.0,0.0,ENT2_24309948_61.csv
+        1929,RNA_TE_p2,16444,1474,-1,RNA_fixedTick,1929,1.0,222,0,100.0,0.0,ENT2_24309948_61.csv
+        1047,RNA_TE_p3,70,1,393,RNA_fixedTick,1047,1.0,0,212,0.0,100.0,ENT2_24309948_61.csv
+        1224,RNA_TE_p3,83,1,46,RNA_fixedTick,1224,1.0,0,200,0.0,100.0,ENT2_24309948_61.csv
+        1046,RNA_TE_p3,94,1,-1,RNA_fixedTick,1046,1.0,12,202,5.61,94.39,ENT2_24309948_61.csv
+        1046,RNA_TE_p3,95,1,-1,RNA_fixedTick,1046,1.0,184,30,85.98,14.02,ENT2_24309948_61.csv
+        1046,RNA_TE_p3,96,1,-1,RNA_fixedTick,1046,1.0,212,2,99.07,0.93,ENT2_24309948_61.csv
+        1046,RNA_TE_p3,97,1,131,RNA_fixedTick,1046,1.0,0,214,0.0,100.0,ENT2_24309948_61.csv
+        1046,RNA_TE_p3,98,1,-1,RNA_fixedTick,1046,1.0,122,92,57.01,42.99,ENT2_24309948_61.csv
+        1046,RNA_TE_p3,99,1,-1,RNA_fixedTick,1046,1.0,214,0,100.0,0.0,ENT2_24309948_61.csv
+        1224,RNA_TE_p3,3838,182,-1,RNA_fixedTick,1224,1.0,200,0,100.0,0.0,ENT2_24309948_61.csv
+        1505,RNA_TE_p3,15262,1090,-1,RNA_fixedTick,1505,1.0,200,0,100.0,0.0,ENT2_24309948_61.csv
+        1063,RNA_TE_p4,70,1,393,RNA_fixedTick,1063,1.0,0,204,0.0,100.0,ENT2_24309948_61.csv
+        1046,RNA_TE_p4,94,1,-1,RNA_fixedTick,1046,1.0,11,203,5.14,94.86,ENT2_24309948_61.csv
+        1046,RNA_TE_p4,95,1,-1,RNA_fixedTick,1046,1.0,188,26,87.85,12.15,ENT2_24309948_61.csv
+        1046,RNA_TE_p4,96,1,-1,RNA_fixedTick,1046,1.0,209,5,97.66,2.34,ENT2_24309948_61.csv
+        1046,RNA_TE_p4,97,1,131,RNA_fixedTick,1046,1.0,0,214,0.0,100.0,ENT2_24309948_61.csv
+        1046,RNA_TE_p4,98,1,-1,RNA_fixedTick,1046,1.0,115,99,53.74,46.26,ENT2_24309948_61.csv
+        1046,RNA_TE_p4,99,1,-1,RNA_fixedTick,1046,1.0,209,5,97.66,2.34,ENT2_24309948_61.csv
+        1515,RNA_TE_p4,16018,1332,-1,RNA_fixedTick,1515,1.0,199,1,99.5,0.5,ENT2_24309948_61.csv
+        1746,RNA_TE_p4,16099,1352,-1,RNA_fixedTick,1746,1.0,200,0,100.0,0.0,ENT2_24309948_61.csv
+        2290,RNA_TE_p4,17671,1858,-1,RNA_fixedTick,2290,1.0,1948,50,97.5,2.5,ENT2_24309948_61.csv
+
+6) La tabla anterior tiene informacion en una forma que no me sirve y necesito esa misma informacion de otra manera
+---------------------------------------------------------------------------------------------------------------------
+Quiero hacer una tabla mencionando todas las generaciones 
+
+.. code-block:: python
+
+    from pathlib import Path
+    import pandas as pd
+    
+    # =============================================================================
+    # INPUT / OUTPUT
+    # =============================================================================
+    
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/analisis/fixed_unique_tables")
+    OUTPUT_DIR = INPUT_DIR / "generation_count_tables"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # =============================================================================
+    # SETTINGS
+    # =============================================================================
+    
+    MAX_GENERATION = 5000
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    
+    # =============================================================================
+    # PROCESS EACH FIXED UNIQUE FILE
+    # =============================================================================
+    
+    for csvfile in sorted(INPUT_DIR.glob("*_fixed_unique.csv")):
+    
+        print(f"Processing {csvfile.name}")
+    
+        df = pd.read_csv(csvfile)
+    
+        # Use FIXATION_TICK as the generation where the TE is counted
+        df["Generation"] = df["FIXATION_TICK"].astype(int)
+    
+        # Extract TE class and population from TE_Type
+        # Example: RNA_TE_p3 -> TE_CLASS = RNA, POP = p3
+        df["TE_CLASS"] = df["TE_Type"].str.extract(r"^(RNA|DNA)_TE")
+        df["POP"] = df["TE_Type"].str.extract(r"_(p[1-4])$")
+    
+        # Count number of fixed TEs per generation / population / class
+        counts = (
+            df.groupby(["Generation", "POP", "TE_CLASS"])
+            .size()
+            .reset_index(name="count")
+        )
+    
+        # Create full generation table
+        out = pd.DataFrame({"Generation": range(1, MAX_GENERATION + 1)})
+    
+        for pop in populations:
+            for te_class in ["RNA", "DNA"]:
+    
+                colname = f"{te_class}_TEs_{pop}"
+    
+                tmp = counts[
+                    (counts["POP"] == pop) &
+                    (counts["TE_CLASS"] == te_class)
+                ][["Generation", "count"]].rename(columns={"count": colname})
+    
+                out = out.merge(tmp, on="Generation", how="left")
+    
+        # Replace missing values with zero
+        te_cols = [c for c in out.columns if c != "Generation"]
+        out[te_cols] = out[te_cols].fillna(0).astype(int)
+    
+        # Save
+        outfile = OUTPUT_DIR / f"{csvfile.stem}_generation_counts.csv"
+        out.to_csv(outfile, index=False)
+    
+    print("Done.")
+    print(f"Saved tables in: {OUTPUT_DIR}")
