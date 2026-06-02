@@ -7,6 +7,8 @@ luego busco los TEs que al final de simulación alcanzan un fijación de 0.8 a 0
 luego busco los TEs que al final de simulación alcanzan un fijación de 0.9 a 1 (sin llegar a 1) e identifico cuando ese grupo alcanzó por primera vez la frecuencia de 0.9. 
 Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 e identifico cuando ese grupo alcanzó por primera vez la frecuencia de 1. 
 
+El problema con esta aproximación es que cuando un TE llega a una frecuencia de 0.7 en un momento dado esa frecuencia puede descender en la siguiente generacion, entonces este codigo va a contar cuando se alcanza el umbral deseado y no se devuelve de ahi.
+
 .. code-block:: python
 
     from pathlib import Path
@@ -70,7 +72,6 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
     
         df = pd.read_csv(csvfile)
     
-        # Make sure columns have correct types
         df["Generation"] = df["Generation"].astype(int)
         df["TAG"] = df["TAG"].astype(int)
         df["CARRIER_FREQ"] = df["CARRIER_FREQ"].astype(float)
@@ -90,7 +91,6 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
             print(f"  No records found at final generation {final_generation}")
             continue
     
-        # If a TE somehow appears more than once at final generation, keep one
         final_df = df_final_only.drop_duplicates(
             subset=["TE_Type", "TAG"],
             keep="last"
@@ -108,7 +108,6 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
             print(f"  No TEs with final frequency >= {MIN_FREQ}")
             continue
     
-        # Classify by final frequency
         final_df["Final_Frequency_Class"] = final_df["Final_CARRIER_FREQ"].apply(
             classify_final_frequency
         )
@@ -118,8 +117,7 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
         )
     
         # -------------------------------------------------
-        # 2. For each TE, find first generation reaching
-        #    the threshold relevant to its FINAL class
+        # 2. For each TE, find stable threshold tick
         # -------------------------------------------------
     
         result_rows = []
@@ -136,7 +134,7 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
                 (df["TAG"] == tag)
             ].copy()
     
-            te_history = te_history.sort_values("Generation")
+            te_history = te_history.sort_values("Generation").copy()
     
             if freq_class == "fixed":
                 fixation_tick = row.get("FIXATION_TICK", -1)
@@ -158,14 +156,24 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
                     threshold_tick = int(fixed_rows["Generation"].iloc[0])
     
             else:
-                threshold_rows = te_history[
-                    te_history["CARRIER_FREQ"] >= threshold
+                # Interpretation B:
+                # first generation from which the TE remains above
+                # its threshold until the final generation
+                te_history["below_threshold_after_this_point"] = (
+                    te_history["CARRIER_FREQ"][::-1]
+                    .lt(threshold)
+                    .cummax()[::-1]
+                )
+    
+                stable_rows = te_history[
+                    (te_history["CARRIER_FREQ"] >= threshold) &
+                    (~te_history["below_threshold_after_this_point"])
                 ]
     
-                if threshold_rows.empty:
+                if stable_rows.empty:
                     continue
     
-                threshold_tick = int(threshold_rows["Generation"].iloc[0])
+                threshold_tick = int(stable_rows["Generation"].iloc[0])
     
             outrow = row.copy()
             outrow["Threshold_Tick"] = threshold_tick
@@ -179,10 +187,6 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
             continue
     
         df_unique = pd.DataFrame(result_rows)
-    
-        # -------------------------------------------------
-        # 3. Save individual file
-        # -------------------------------------------------
     
         outname = OUTPUT_DIR / f"{csvfile.stem}_highfreq_final_state_unique.csv"
         df_unique.to_csv(outname, index=False)
