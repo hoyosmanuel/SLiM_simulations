@@ -340,3 +340,516 @@ El problema con esta aproximación es que cuando un TE llega a una frecuencia de
     
     print("Done.")
     print(f"Saved tables in: {OUTPUT_DIR}")
+
+
+3) Juntar las tablas
+-------------------------------------------------------------------
+Aqui juntamos la tabla anterior con la salida original de la simulacion
+
+.. code-block:: python
+
+    from pathlib import Path
+    import re
+    import pandas as pd
+    
+    # =========================
+    # PATHS
+    # =========================
+    
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output")
+    
+    COUNT_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/"
+        "analisis/highfreq_unique_tables/generation_count_tables"
+    )
+    
+    OUT_DIR = BASE_DIR / "merged_with_highfreq_TE_counts"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # =========================
+    # FILE PATTERNS
+    # =========================
+    
+    main_pattern = re.compile(r"entendiendo2_rep(\d+)\.txt$")
+    
+    count_pattern = re.compile(
+        r"ENT2_\d+_(\d+)_highfreq_final_state_unique_generation_counts\.csv$"
+    )
+    
+    # =========================
+    # INDEX COUNT FILES BY REPLICATE
+    # =========================
+    
+    count_files = {}
+    
+    for f in COUNT_DIR.glob("*_highfreq_final_state_unique_generation_counts.csv"):
+        m = count_pattern.search(f.name)
+        if m:
+            rep = int(m.group(1))
+            count_files[rep] = f
+    
+    print(f"Count files indexed: {len(count_files)}")
+    
+    # =========================
+    # MERGE FILES
+    # =========================
+    
+    merged_count = 0
+    
+    for main_file in sorted(BASE_DIR.glob("entendiendo2_rep*.txt")):
+    
+        m = main_pattern.search(main_file.name)
+        if not m:
+            continue
+    
+        rep = int(m.group(1))
+    
+        if rep not in count_files:
+            print(f"WARNING: no count file found for replicate {rep}")
+            continue
+    
+        count_file = count_files[rep]
+    
+        print(f"Merging replicate {rep}:")
+        print(f"  main : {main_file.name}")
+        print(f"  count: {count_file.name}")
+    
+        # Read main demographic/heterozygosity table
+        main_df = pd.read_csv(main_file, sep="\t", engine="python")
+    
+        # Remove fully empty rows if present
+        main_df = main_df.dropna(how="all")
+    
+        # Read high-frequency TE count table
+        count_df = pd.read_csv(count_file)
+    
+        # Ensure Generation is integer in both
+        main_df["Generation"] = main_df["Generation"].astype(int)
+        count_df["Generation"] = count_df["Generation"].astype(int)
+    
+        # Check generation compatibility
+        missing_in_counts = set(main_df["Generation"]) - set(count_df["Generation"])
+        missing_in_main = set(count_df["Generation"]) - set(main_df["Generation"])
+    
+        if missing_in_counts:
+            raise ValueError(
+                f"Replicate {rep}: generations in main file missing from count file. "
+                f"Example: {sorted(list(missing_in_counts))[:10]}"
+            )
+    
+        if missing_in_main:
+            print(
+                f"NOTE: replicate {rep}: count file has extra generations not present "
+                f"in main file. They will be ignored."
+            )
+    
+        # Merge by Generation
+        merged = main_df.merge(count_df, on="Generation", how="left")
+    
+        # Fill TE count columns with zero if needed
+        te_count_cols = [
+            c for c in merged.columns
+            if (
+                c.startswith("fixed_") or
+                c.startswith("0p9_") or
+                c.startswith("0p8_") or
+                c.startswith("0p7_")
+            )
+        ]
+    
+        merged[te_count_cols] = merged[te_count_cols].fillna(0).astype(int)
+    
+        # Save output
+        out_file = OUT_DIR / f"entendiendo2_rep{rep}_merged.txt"
+        merged.to_csv(out_file, sep="\t", index=False)
+    
+        merged_count += 1
+    
+    print("Done.")
+    print(f"Replicates merged: {merged_count}")
+    print(f"Output written to: {OUT_DIR}")
+
+
+
+
+4) Graficar todo lo que necesitamos en páneles simulando el repeatmasker output
+--------------------------------------------------------------------------------
+
+.. code-block:: python
+
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from pathlib import Path
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    
+    # =============================================================================
+    # INPUT / OUTPUT
+    # =============================================================================
+    
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/merged_with_highfreq_TE_counts")
+    OUTPUT_DIR = INPUT_DIR / "combined_panels_highfreq_binned"
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    
+    files = sorted(INPUT_DIR.glob("entendiendo2_rep*_merged.txt"))
+    
+    print(f"Files found: {len(files)}")
+    
+    if len(files) == 0:
+        raise FileNotFoundError("No merged files found.")
+    
+    # =============================================================================
+    # SETTINGS
+    # =============================================================================
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    
+    NE_TYPE = "Ne_BOTH"
+    BIN_SIZE = 100
+    
+    bar_width = BIN_SIZE
+    alpha_bars = 0.10
+    
+    # Color by TE class
+    RNA_COLOR = "blue"
+    DNA_COLOR = "red"
+    
+    # Alpha by frequency class
+    freq_classes = [
+        ("fixed", "fixed", 0.55),
+        ("0p9_1p0", "0.9–1.0", 0.35),
+        ("0p8_0p9", "0.8–0.9", 0.22),
+        ("0p7_0p8", "0.7–0.8", 0.12),
+    ]
+    
+    plt.rcParams.update({
+        "figure.dpi": 120,
+        "savefig.dpi": 600,
+        "font.size": 11,
+        "axes.labelsize": 12,
+        "axes.titlesize": 14,
+        "xtick.labelsize": 10,
+        "ytick.labelsize": 10,
+    })
+    
+    # =============================================================================
+    # FUNCTION: BIN DATA
+    # =============================================================================
+    
+    def bin_dataframe(df, census_col, ne_col, ratio_col, te_cols):
+    
+        df = df.copy()
+    
+        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+        df = df.dropna(subset=["Generation"])
+        df["Generation"] = df["Generation"].astype(int)
+    
+        df["Generation_bin"] = ((df["Generation"] - 1) // BIN_SIZE + 1) * BIN_SIZE
+    
+        agg_dict = {
+            census_col: "mean",
+            ne_col: "mean",
+            ratio_col: "mean",
+        }
+    
+        for c in te_cols:
+            agg_dict[c] = "sum"
+    
+        binned = (
+            df.groupby("Generation_bin")
+            .agg(agg_dict)
+            .reset_index()
+            .rename(columns={"Generation_bin": "Generation"})
+            .sort_values("Generation")
+        )
+    
+        return binned
+    
+    # =============================================================================
+    # GLOBAL LIMITS
+    # =============================================================================
+    
+    GLOBAL_XMAX = 0
+    GLOBAL_CENSUS_YMAX = 0
+    GLOBAL_NE_YMAX = 0
+    GLOBAL_RATIO_YMAX = 0
+    GLOBAL_TE_YMAX = 0
+    
+    for f in files:
+    
+        for pop in populations:
+    
+            census_col = f"Census_{pop}"
+            ne_col = f"{NE_TYPE}_{pop}"
+            ratio_col = f"Gyllenhaal_ratio_{pop}"
+    
+            te_cols = []
+    
+            for freq_prefix, _, _ in freq_classes:
+                te_cols.append(f"{freq_prefix}_RNA_TEs_{pop}")
+                te_cols.append(f"{freq_prefix}_DNA_TEs_{pop}")
+    
+            usecols = ["Generation", census_col, ne_col, ratio_col] + te_cols
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            binned = bin_dataframe(
+                df,
+                census_col,
+                ne_col,
+                ratio_col,
+                te_cols
+            )
+    
+            GLOBAL_XMAX = max(GLOBAL_XMAX, binned["Generation"].max())
+    
+            census_vals = binned[census_col].replace(0, np.nan)
+            ne_vals = binned[ne_col].replace(0, np.nan)
+            ratio_vals = binned[ratio_col].replace(0, np.nan)
+    
+            if census_vals.notna().any():
+                GLOBAL_CENSUS_YMAX = max(GLOBAL_CENSUS_YMAX, census_vals.max())
+    
+            if ne_vals.notna().any():
+                GLOBAL_NE_YMAX = max(GLOBAL_NE_YMAX, ne_vals.max())
+    
+            if ratio_vals.notna().any():
+                GLOBAL_RATIO_YMAX = max(GLOBAL_RATIO_YMAX, ratio_vals.max())
+    
+            te_total = binned[te_cols].fillna(0).sum(axis=1)
+            GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX, te_total.max())
+    
+    GLOBAL_CENSUS_YMAX *= 1.05
+    GLOBAL_NE_YMAX *= 1.05
+    GLOBAL_RATIO_YMAX *= 1.05
+    GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX * 1.15, 1)
+    
+    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
+    print(f"GLOBAL_CENSUS_YMAX = {GLOBAL_CENSUS_YMAX}")
+    print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
+    print(f"GLOBAL_TE_YMAX = {GLOBAL_TE_YMAX}")
+    print(f"GLOBAL_RATIO_YMAX = {GLOBAL_RATIO_YMAX}")
+    
+    # =============================================================================
+    # ONE FIGURE PER POPULATION
+    # =============================================================================
+    
+    for pop in populations:
+    
+        print(f"\nProcessing {pop}")
+    
+        census_col = f"Census_{pop}"
+        ne_col = f"{NE_TYPE}_{pop}"
+        ratio_col = f"Gyllenhaal_ratio_{pop}"
+    
+        te_cols = []
+        for freq_prefix, _, _ in freq_classes:
+            te_cols.append(f"{freq_prefix}_RNA_TEs_{pop}")
+            te_cols.append(f"{freq_prefix}_DNA_TEs_{pop}")
+    
+        fig, (ax0, ax1, ax2, ax3) = plt.subplots(
+            4, 1,
+            figsize=(18, 14),
+            sharex=True,
+            constrained_layout=True
+        )
+    
+        fig.patch.set_alpha(0)
+    
+        all_census = []
+        all_ne = []
+        all_ratio = []
+    
+        replicate_counter = 0
+    
+        for f in files:
+    
+            print(f"Plotting {f.name}")
+    
+            usecols = ["Generation", census_col, ne_col, ratio_col] + te_cols
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            binned = bin_dataframe(
+                df,
+                census_col,
+                ne_col,
+                ratio_col,
+                te_cols
+            )
+    
+            binned = binned.set_index("Generation").sort_index()
+            generation = binned.index
+    
+            replicate_counter += 1
+    
+            census_vals = binned[census_col].replace(0, np.nan)
+            ne_vals = binned[ne_col].replace(0, np.nan)
+            ratio_vals = binned[ratio_col].replace(0, np.nan)
+    
+            ax0.plot(generation, census_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax1.plot(generation, ne_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax3.plot(generation, ratio_vals, color="0.65", alpha=0.25, linewidth=0.6)
+    
+            all_census.append(census_vals)
+            all_ne.append(ne_vals)
+            all_ratio.append(ratio_vals)
+    
+            # ---------------------------------------------------------------------
+            # High-frequency TE stacked bars
+            # DNA and RNA stacked together, separated by frequency class alpha
+            # ---------------------------------------------------------------------
+    
+            te_df = binned[te_cols].fillna(0).copy()
+            te_df = te_df[te_df.sum(axis=1) > 0]
+    
+            if len(te_df) > 0:
+    
+                x = te_df.index
+                bottom = np.zeros(len(te_df))
+    
+                for freq_prefix, freq_label, freq_alpha in freq_classes:
+    
+                    dna_col = f"{freq_prefix}_DNA_TEs_{pop}"
+                    rna_col = f"{freq_prefix}_RNA_TEs_{pop}"
+    
+                    dna_vals = te_df[dna_col].values
+                    rna_vals = te_df[rna_col].values
+    
+                    ax2.bar(
+                        x,
+                        dna_vals,
+                        bottom=bottom,
+                        width=bar_width,
+                        align="center",
+                        color=DNA_COLOR,
+                        alpha=freq_alpha,
+                        linewidth=0
+                    )
+    
+                    bottom = bottom + dna_vals
+    
+                    ax2.bar(
+                        x,
+                        rna_vals,
+                        bottom=bottom,
+                        width=bar_width,
+                        align="center",
+                        color=RNA_COLOR,
+                        alpha=freq_alpha,
+                        linewidth=0
+                    )
+    
+                    bottom = bottom + rna_vals
+    
+        print(f"Replicates processed for {pop}: {replicate_counter}")
+    
+        # =========================================================================
+        # Mean lines
+        # =========================================================================
+    
+        mean_census = pd.concat(all_census, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_ne = pd.concat(all_ne, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_ratio = pd.concat(all_ratio, axis=1).mean(axis=1, skipna=True).sort_index()
+    
+        ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
+        ax1.plot(mean_ne.index, mean_ne, color="black", linewidth=2)
+        ax3.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
+    
+        # =========================================================================
+        # Labels
+        # =========================================================================
+    
+        ax0.set_ylabel("Census")
+        ax1.set_ylabel(r"$N_e$")
+        ax2.set_ylabel(f"High-frequency TE events\nper {BIN_SIZE} generations")
+        ax3.set_ylabel("Gyllenhaal ratio")
+        ax3.set_xlabel("Generation")
+    
+        ax0.set_title(
+            f"{pop}: Census, {NE_TYPE}, high-frequency TEs, and Gyllenhaal ratio "
+            f"({BIN_SIZE}-generation bins)"
+        )
+    
+        # =========================================================================
+        # Same scales for all populations
+        # =========================================================================
+    
+        ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
+        ax1.set_ylim(0, GLOBAL_NE_YMAX)
+        ax2.set_ylim(0, GLOBAL_TE_YMAX)
+        ax3.set_ylim(0, GLOBAL_RATIO_YMAX)
+    
+        for ax in (ax0, ax1, ax2, ax3):
+            ax.set_xlim(GLOBAL_XMAX, 0)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.set_facecolor("none")
+            ax.grid(axis="y", color="0.9", linewidth=0.7)
+    
+        ax0.tick_params(axis="x", labelbottom=False)
+        ax1.tick_params(axis="x", labelbottom=False)
+        ax2.tick_params(axis="x", labelbottom=False)
+    
+        # =========================================================================
+        # Legends
+        # =========================================================================
+    
+        ax0.legend(
+            handles=[
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax1.legend(
+            handles=[
+                Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax2.legend(
+            handles=[
+                Patch(facecolor=DNA_COLOR, alpha=0.55, label="DNA fixed"),
+                Patch(facecolor=RNA_COLOR, alpha=0.55, label="RNA fixed"),
+                Patch(facecolor="gray", alpha=0.35, label="0.9–1.0"),
+                Patch(facecolor="gray", alpha=0.22, label="0.8–0.9"),
+                Patch(facecolor="gray", alpha=0.12, label="0.7–0.8"),
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax3.legend(
+            handles=[
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        # =========================================================================
+        # Save
+        # =========================================================================
+    
+        png_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_binned{BIN_SIZE}.png"
+        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_binned{BIN_SIZE}.svg"
+        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_binned{BIN_SIZE}.pdf"
+    
+        plt.savefig(png_file, bbox_inches="tight", dpi=600, transparent=True)
+        plt.savefig(svg_file, bbox_inches="tight", transparent=True)
+        plt.savefig(pdf_file, bbox_inches="tight", transparent=True)
+    
+        plt.close()
+    
+        print(f"Saved {pop}")
+    
+    print("\nDone.")
