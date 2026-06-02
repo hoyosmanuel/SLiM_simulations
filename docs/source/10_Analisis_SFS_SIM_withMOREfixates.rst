@@ -245,13 +245,36 @@ El problema con esta aproximación es que cuando un TE llega a una frecuencia de
     # PROCESS EACH HIGH-FREQUENCY UNIQUE FILE
     # =============================================================================
     
-    for csvfile in sorted(INPUT_DIR.glob("*_highfreq_final_state_unique.csv")):
+    files = sorted(INPUT_DIR.glob("*_highfreq_final_state_unique.csv"))
+    
+    print(f"Files found: {len(files)}")
+    
+    if len(files) == 0:
+        raise FileNotFoundError(
+            f"No *_highfreq_final_state_unique.csv files found in {INPUT_DIR}"
+        )
+    
+    for csvfile in files:
     
         print(f"Processing {csvfile.name}")
     
         df = pd.read_csv(csvfile)
     
-        # Use Threshold_Tick as the generation where the TE enters its final frequency class
+        required_cols = [
+            "Threshold_Tick",
+            "TE_Type",
+            "Final_Frequency_Class"
+        ]
+    
+        missing_cols = [c for c in required_cols if c not in df.columns]
+    
+        if missing_cols:
+            raise ValueError(
+                f"{csvfile.name} is missing required columns: {missing_cols}"
+            )
+    
+        # Use Threshold_Tick as the generation where the TE enters
+        # its final frequency class
         df["Generation"] = df["Threshold_Tick"].astype(int)
     
         # Extract TE class and population from TE_Type
@@ -259,12 +282,25 @@ El problema con esta aproximación es que cuando un TE llega a una frecuencia de
         df["TE_CLASS"] = df["TE_Type"].str.extract(r"^(RNA|DNA)_TE")
         df["POP"] = df["TE_Type"].str.extract(r"_(p[1-4])$")
     
-        # Make sure frequency class is treated as text
+        # Remove malformed rows, if any
+        df = df.dropna(subset=["TE_CLASS", "POP"]).copy()
+    
+        # Keep only expected final frequency classes
         df["Final_Frequency_Class"] = df["Final_Frequency_Class"].astype(str)
+    
+        df = df[df["Final_Frequency_Class"].isin(freq_classes)].copy()
+    
+        # Keep only generations inside expected range
+        df = df[
+            (df["Generation"] >= 1) &
+            (df["Generation"] <= MAX_GENERATION)
+        ].copy()
     
         # Count number of TEs per generation / population / class / frequency class
         counts = (
-            df.groupby(["Generation", "POP", "TE_CLASS", "Final_Frequency_Class"])
+            df.groupby(
+                ["Generation", "POP", "TE_CLASS", "Final_Frequency_Class"]
+            )
             .size()
             .reset_index(name="count")
         )
@@ -288,7 +324,9 @@ El problema con esta aproximación es que cuando un TE llega a una frecuencia de
                         (counts["POP"] == pop) &
                         (counts["TE_CLASS"] == te_class) &
                         (counts["Final_Frequency_Class"] == freq_class)
-                    ][["Generation", "count"]].rename(columns={"count": colname})
+                    ][["Generation", "count"]].rename(
+                        columns={"count": colname}
+                    )
     
                     out = out.merge(tmp, on="Generation", how="left")
     
