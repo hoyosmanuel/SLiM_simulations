@@ -196,7 +196,7 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
     if combined_rows:
         combined = pd.concat(combined_rows, ignore_index=True)
     
-        combined_out = OUTPUT_DIR / "ALL_highfreq_final_state_unique_TEs.csv"
+        combined_out = OUTPUT_DIR / "highfreq_unique_TEs.csv"
         combined.to_csv(combined_out, index=False)
     
         print("Done.")
