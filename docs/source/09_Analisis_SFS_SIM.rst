@@ -1315,3 +1315,670 @@ Entonces para pegar las dos tablas de anteriores usamos este código:
         print(f"Saved {pop}")
     
     print("\nDone.")
+
+
+10) Ahora vamos a graficar todas las graficas que necesitamos en páneles 
+---------------------------------------------------------------------------------------------------------------------
+
+.. code-block:: bash
+
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from pathlib import Path
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    
+    # =============================================================================
+    # INPUT / OUTPUT
+    # =============================================================================
+    
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/merged_with_fixed_TE_counts")
+    OUTPUT_DIR = INPUT_DIR / "combined_panels_same_scale"
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    
+    files = sorted(INPUT_DIR.glob("entendiendo2_rep*_merged.txt"))
+    
+    print(f"Files found: {len(files)}")
+    
+    if len(files) == 0:
+        raise FileNotFoundError("No merged files found.")
+    
+    # =============================================================================
+    # SETTINGS
+    # =============================================================================
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    
+    NE_TYPE = "Ne_BOTH"
+    
+    RNA_COLOR = "blue"
+    DNA_COLOR = "red"
+    
+    alpha_bars = 0.08
+    bar_width = 1.0
+    
+    plt.rcParams.update({
+        "figure.dpi": 120,
+        "savefig.dpi": 600,
+        "font.size": 11,
+        "axes.labelsize": 12,
+        "axes.titlesize": 14,
+        "xtick.labelsize": 10,
+        "ytick.labelsize": 10,
+    })
+    
+    # =============================================================================
+    # GLOBAL LIMITS
+    # =============================================================================
+    
+    GLOBAL_XMAX = 0
+    GLOBAL_CENSUS_YMAX = 0
+    GLOBAL_NE_YMAX = 0
+    GLOBAL_RATIO_YMAX = 0
+    GLOBAL_FIXED_YMAX = 0
+    
+    for f in files:
+    
+        df = pd.read_csv(f, sep="\t")
+    
+        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+        df = df.dropna(subset=["Generation"])
+        df["Generation"] = df["Generation"].astype(int)
+    
+        GLOBAL_XMAX = max(GLOBAL_XMAX, df["Generation"].max())
+    
+        for pop in populations:
+    
+            census_col = f"Census_{pop}"
+            ne_col = f"{NE_TYPE}_{pop}"
+            ratio_col = f"Gyllenhaal_ratio_{pop}"
+            rna_col = f"fixed_RNA_TEs_{pop}"
+            dna_col = f"fixed_DNA_TEs_{pop}"
+    
+            for col in [census_col, ne_col, ratio_col]:
+                vals = df[col].replace(0, np.nan)
+    
+                if vals.notna().any():
+                    if col.startswith("Census"):
+                        GLOBAL_CENSUS_YMAX = max(GLOBAL_CENSUS_YMAX, vals.max())
+                    elif col.startswith("Ne"):
+                        GLOBAL_NE_YMAX = max(GLOBAL_NE_YMAX, vals.max())
+                    elif col.startswith("Gyllenhaal"):
+                        GLOBAL_RATIO_YMAX = max(GLOBAL_RATIO_YMAX, vals.max())
+    
+            fixed_total = df[rna_col].fillna(0) + df[dna_col].fillna(0)
+            GLOBAL_FIXED_YMAX = max(GLOBAL_FIXED_YMAX, fixed_total.max())
+    
+    GLOBAL_CENSUS_YMAX *= 1.05
+    GLOBAL_NE_YMAX *= 1.05
+    GLOBAL_RATIO_YMAX *= 1.05
+    GLOBAL_FIXED_YMAX = max(GLOBAL_FIXED_YMAX * 1.15, 1)
+    
+    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
+    print(f"GLOBAL_CENSUS_YMAX = {GLOBAL_CENSUS_YMAX}")
+    print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
+    print(f"GLOBAL_FIXED_YMAX = {GLOBAL_FIXED_YMAX}")
+    print(f"GLOBAL_RATIO_YMAX = {GLOBAL_RATIO_YMAX}")
+    
+    # =============================================================================
+    # ONE FIGURE PER POPULATION
+    # =============================================================================
+    
+    for pop in populations:
+    
+        print(f"\nProcessing {pop}")
+    
+        census_col = f"Census_{pop}"
+        ne_col = f"{NE_TYPE}_{pop}"
+        ratio_col = f"Gyllenhaal_ratio_{pop}"
+        rna_col = f"fixed_RNA_TEs_{pop}"
+        dna_col = f"fixed_DNA_TEs_{pop}"
+    
+        fig, (ax0, ax1, ax2, ax3) = plt.subplots(
+            4, 1,
+            figsize=(18, 14),
+            sharex=True,
+            constrained_layout=True
+        )
+    
+        fig.patch.set_alpha(0)
+    
+        all_census = []
+        all_ne = []
+        all_ratio = []
+    
+        replicate_counter = 0
+    
+        for f in files:
+    
+            print(f"Plotting {f.name}")
+    
+            usecols = [
+                "Generation",
+                census_col,
+                ne_col,
+                ratio_col,
+                rna_col,
+                dna_col
+            ]
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+            df = df.dropna(subset=["Generation"])
+            df["Generation"] = df["Generation"].astype(int)
+    
+            df = df.set_index("Generation").sort_index()
+            generation = df.index
+    
+            replicate_counter += 1
+    
+            # ---------------------------------------------------------------------
+            # Census, Ne, Gyllenhaal ratio
+            # ---------------------------------------------------------------------
+    
+            census_vals = df[census_col].replace(0, np.nan)
+            ne_vals = df[ne_col].replace(0, np.nan)
+            ratio_vals = df[ratio_col].replace(0, np.nan)
+    
+            ax0.plot(generation, census_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax1.plot(generation, ne_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax3.plot(generation, ratio_vals, color="0.65", alpha=0.25, linewidth=0.6)
+    
+            all_census.append(census_vals)
+            all_ne.append(ne_vals)
+            all_ratio.append(ratio_vals)
+    
+            # ---------------------------------------------------------------------
+            # Fixed TE stacked bars
+            # ---------------------------------------------------------------------
+    
+            te_df = df[[rna_col, dna_col]].fillna(0).copy()
+            te_df = te_df[(te_df[rna_col] > 0) | (te_df[dna_col] > 0)]
+    
+            if len(te_df) > 0:
+    
+                x = te_df.index
+    
+                ax2.bar(
+                    x,
+                    te_df[rna_col],
+                    width=bar_width,
+                    color=RNA_COLOR,
+                    alpha=alpha_bars,
+                    linewidth=0
+                )
+    
+                ax2.bar(
+                    x,
+                    te_df[dna_col],
+                    bottom=te_df[rna_col],
+                    width=bar_width,
+                    color=DNA_COLOR,
+                    alpha=alpha_bars,
+                    linewidth=0
+                )
+    
+        print(f"Replicates processed for {pop}: {replicate_counter}")
+    
+        # =========================================================================
+        # Mean lines
+        # =========================================================================
+    
+        mean_census = pd.concat(all_census, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_ne = pd.concat(all_ne, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_ratio = pd.concat(all_ratio, axis=1).mean(axis=1, skipna=True).sort_index()
+    
+        ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
+        ax1.plot(mean_ne.index, mean_ne, color="black", linewidth=2)
+        ax3.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
+    
+        # =========================================================================
+        # Labels
+        # =========================================================================
+    
+        ax0.set_ylabel("Census")
+        ax1.set_ylabel(r"$N_e$")
+        ax2.set_ylabel("Fixed TE events")
+        ax3.set_ylabel("Gyllenhaal ratio")
+        ax3.set_xlabel("Generation")
+    
+        ax0.set_title(f"{pop}: Census, {NE_TYPE}, fixed TEs, and Gyllenhaal ratio")
+    
+        # =========================================================================
+        # Same scales for all populations
+        # =========================================================================
+    
+        ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
+        ax1.set_ylim(0, GLOBAL_NE_YMAX)
+        ax2.set_ylim(0, GLOBAL_FIXED_YMAX)
+        ax3.set_ylim(0, GLOBAL_RATIO_YMAX)
+    
+        for ax in (ax0, ax1, ax2, ax3):
+            ax.set_xlim(GLOBAL_XMAX, 0)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.set_facecolor("none")
+            ax.grid(axis="y", color="0.9", linewidth=0.7)
+    
+        ax0.tick_params(axis="x", labelbottom=False)
+        ax1.tick_params(axis="x", labelbottom=False)
+        ax2.tick_params(axis="x", labelbottom=False)
+    
+        # =========================================================================
+        # Legends
+        # =========================================================================
+    
+        ax0.legend(
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax1.legend(
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax2.legend(
+            handles=[
+                Patch(facecolor=RNA_COLOR, alpha=0.6, label=f"RNA fixed TEs {pop}"),
+                Patch(facecolor=DNA_COLOR, alpha=0.6, label=f"DNA fixed TEs {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax3.legend(
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        # =========================================================================
+        # Save
+        # =========================================================================
+    
+        png_file = OUTPUT_DIR / f"{pop}_combined_panels_same_scale.png"
+        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_same_scale.svg"
+        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_same_scale.pdf"
+    
+        plt.savefig(png_file, bbox_inches="tight", dpi=600, transparent=True)
+        plt.savefig(svg_file, bbox_inches="tight", transparent=True)
+        plt.savefig(pdf_file, bbox_inches="tight", transparent=True)
+    
+        plt.close()
+    
+        print(f"Saved {pop}")
+    
+    print("\nDone.")
+
+
+11) Ahora vamos a graficar todas las graficas que necesitamos en páneles pero usando bins para que se parezca al repeatmasker output
+--------------------------------------------------------------------------------------------------------------------------------------
+
+.. code-block:: bash
+
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from pathlib import Path
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    
+    # =============================================================================
+    # INPUT / OUTPUT
+    # =============================================================================
+    
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/merged_with_fixed_TE_counts")
+    OUTPUT_DIR = INPUT_DIR / "combined_panels_same_scale_binned"
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    
+    files = sorted(INPUT_DIR.glob("entendiendo2_rep*_merged.txt"))
+    
+    print(f"Files found: {len(files)}")
+    
+    if len(files) == 0:
+        raise FileNotFoundError("No merged files found.")
+    
+    # =============================================================================
+    # SETTINGS
+    # =============================================================================
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    
+    NE_TYPE = "Ne_BOTH"
+    
+    BIN_SIZE = 100
+    
+    RNA_COLOR = "blue"
+    DNA_COLOR = "red"
+    
+    alpha_bars = 0.08
+    bar_width = BIN_SIZE
+    
+    plt.rcParams.update({
+        "figure.dpi": 120,
+        "savefig.dpi": 600,
+        "font.size": 11,
+        "axes.labelsize": 12,
+        "axes.titlesize": 14,
+        "xtick.labelsize": 10,
+        "ytick.labelsize": 10,
+    })
+    
+    # =============================================================================
+    # FUNCTION: BIN DATA
+    # =============================================================================
+    
+    def bin_dataframe(df, census_col, ne_col, ratio_col, rna_col, dna_col):
+    
+        df = df.copy()
+    
+        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+        df = df.dropna(subset=["Generation"])
+        df["Generation"] = df["Generation"].astype(int)
+    
+        df["Generation_bin"] = ((df["Generation"] - 1) // BIN_SIZE + 1) * BIN_SIZE
+    
+        binned = (
+            df.groupby("Generation_bin")
+            .agg({
+                census_col: "mean",
+                ne_col: "mean",
+                ratio_col: "mean",
+                rna_col: "sum",
+                dna_col: "sum"
+            })
+            .reset_index()
+            .rename(columns={"Generation_bin": "Generation"})
+            .sort_values("Generation")
+        )
+    
+        return binned
+    
+    # =============================================================================
+    # GLOBAL LIMITS
+    # =============================================================================
+    
+    GLOBAL_XMAX = 0
+    GLOBAL_CENSUS_YMAX = 0
+    GLOBAL_NE_YMAX = 0
+    GLOBAL_RATIO_YMAX = 0
+    GLOBAL_FIXED_YMAX = 0
+    
+    for f in files:
+    
+        for pop in populations:
+    
+            census_col = f"Census_{pop}"
+            ne_col = f"{NE_TYPE}_{pop}"
+            ratio_col = f"Gyllenhaal_ratio_{pop}"
+            rna_col = f"fixed_RNA_TEs_{pop}"
+            dna_col = f"fixed_DNA_TEs_{pop}"
+    
+            usecols = [
+                "Generation",
+                census_col,
+                ne_col,
+                ratio_col,
+                rna_col,
+                dna_col
+            ]
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            binned = bin_dataframe(
+                df,
+                census_col,
+                ne_col,
+                ratio_col,
+                rna_col,
+                dna_col
+            )
+    
+            GLOBAL_XMAX = max(GLOBAL_XMAX, binned["Generation"].max())
+    
+            census_vals = binned[census_col].replace(0, np.nan)
+            ne_vals = binned[ne_col].replace(0, np.nan)
+            ratio_vals = binned[ratio_col].replace(0, np.nan)
+    
+            if census_vals.notna().any():
+                GLOBAL_CENSUS_YMAX = max(GLOBAL_CENSUS_YMAX, census_vals.max())
+    
+            if ne_vals.notna().any():
+                GLOBAL_NE_YMAX = max(GLOBAL_NE_YMAX, ne_vals.max())
+    
+            if ratio_vals.notna().any():
+                GLOBAL_RATIO_YMAX = max(GLOBAL_RATIO_YMAX, ratio_vals.max())
+    
+            fixed_total = binned[rna_col].fillna(0) + binned[dna_col].fillna(0)
+            GLOBAL_FIXED_YMAX = max(GLOBAL_FIXED_YMAX, fixed_total.max())
+    
+    GLOBAL_CENSUS_YMAX *= 1.05
+    GLOBAL_NE_YMAX *= 1.05
+    GLOBAL_RATIO_YMAX *= 1.05
+    GLOBAL_FIXED_YMAX = max(GLOBAL_FIXED_YMAX * 1.15, 1)
+    
+    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
+    print(f"GLOBAL_CENSUS_YMAX = {GLOBAL_CENSUS_YMAX}")
+    print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
+    print(f"GLOBAL_FIXED_YMAX = {GLOBAL_FIXED_YMAX}")
+    print(f"GLOBAL_RATIO_YMAX = {GLOBAL_RATIO_YMAX}")
+    
+    # =============================================================================
+    # ONE FIGURE PER POPULATION
+    # =============================================================================
+    
+    for pop in populations:
+    
+        print(f"\nProcessing {pop}")
+    
+        census_col = f"Census_{pop}"
+        ne_col = f"{NE_TYPE}_{pop}"
+        ratio_col = f"Gyllenhaal_ratio_{pop}"
+        rna_col = f"fixed_RNA_TEs_{pop}"
+        dna_col = f"fixed_DNA_TEs_{pop}"
+    
+        fig, (ax0, ax1, ax2, ax3) = plt.subplots(
+            4, 1,
+            figsize=(18, 14),
+            sharex=True,
+            constrained_layout=True
+        )
+    
+        fig.patch.set_alpha(0)
+    
+        all_census = []
+        all_ne = []
+        all_ratio = []
+    
+        replicate_counter = 0
+    
+        for f in files:
+    
+            print(f"Plotting {f.name}")
+    
+            usecols = [
+                "Generation",
+                census_col,
+                ne_col,
+                ratio_col,
+                rna_col,
+                dna_col
+            ]
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            binned = bin_dataframe(
+                df,
+                census_col,
+                ne_col,
+                ratio_col,
+                rna_col,
+                dna_col
+            )
+    
+            binned = binned.set_index("Generation").sort_index()
+            generation = binned.index
+    
+            replicate_counter += 1
+    
+            # ---------------------------------------------------------------------
+            # Census, Ne, Gyllenhaal ratio
+            # ---------------------------------------------------------------------
+    
+            census_vals = binned[census_col].replace(0, np.nan)
+            ne_vals = binned[ne_col].replace(0, np.nan)
+            ratio_vals = binned[ratio_col].replace(0, np.nan)
+    
+            ax0.plot(generation, census_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax1.plot(generation, ne_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax3.plot(generation, ratio_vals, color="0.65", alpha=0.25, linewidth=0.6)
+    
+            all_census.append(census_vals)
+            all_ne.append(ne_vals)
+            all_ratio.append(ratio_vals)
+    
+            # ---------------------------------------------------------------------
+            # Fixed TE stacked bars
+            # DNA abajo, RNA arriba
+            # ---------------------------------------------------------------------
+    
+            te_df = binned[[rna_col, dna_col]].fillna(0).copy()
+            te_df = te_df[(te_df[rna_col] > 0) | (te_df[dna_col] > 0)]
+    
+            if len(te_df) > 0:
+    
+                x = te_df.index
+    
+                # DNA fixed TEs: red, bottom
+                ax2.bar(
+                    x,
+                    te_df[dna_col],
+                    width=bar_width,
+                    align="center",
+                    color=DNA_COLOR,
+                    alpha=alpha_bars,
+                    linewidth=0
+                )
+    
+                # RNA fixed TEs: blue, stacked above DNA
+                ax2.bar(
+                    x,
+                    te_df[rna_col],
+                    bottom=te_df[dna_col],
+                    width=bar_width,
+                    align="center",
+                    color=RNA_COLOR,
+                    alpha=alpha_bars,
+                    linewidth=0
+                )
+    
+        print(f"Replicates processed for {pop}: {replicate_counter}")
+    
+        # =========================================================================
+        # Mean lines
+        # =========================================================================
+    
+        mean_census = pd.concat(all_census, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_ne = pd.concat(all_ne, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_ratio = pd.concat(all_ratio, axis=1).mean(axis=1, skipna=True).sort_index()
+    
+        ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
+        ax1.plot(mean_ne.index, mean_ne, color="black", linewidth=2)
+        ax3.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
+    
+        # =========================================================================
+        # Labels
+        # =========================================================================
+    
+        ax0.set_ylabel("Census")
+        ax1.set_ylabel(r"$N_e$")
+        ax2.set_ylabel(f"Fixed TE events\nper {BIN_SIZE} generations")
+        ax3.set_ylabel("Gyllenhaal ratio")
+        ax3.set_xlabel("Generation")
+    
+        ax0.set_title(
+            f"{pop}: Census, {NE_TYPE}, fixed TEs, and Gyllenhaal ratio "
+            f"({BIN_SIZE}-generation bins)"
+        )
+    
+        # =========================================================================
+        # Same scales for all populations
+        # =========================================================================
+    
+        ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
+        ax1.set_ylim(0, GLOBAL_NE_YMAX)
+        ax2.set_ylim(0, GLOBAL_FIXED_YMAX)
+        ax3.set_ylim(0, GLOBAL_RATIO_YMAX)
+    
+        for ax in (ax0, ax1, ax2, ax3):
+            ax.set_xlim(GLOBAL_XMAX, 0)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.set_facecolor("none")
+            ax.grid(axis="y", color="0.9", linewidth=0.7)
+    
+        ax0.tick_params(axis="x", labelbottom=False)
+        ax1.tick_params(axis="x", labelbottom=False)
+        ax2.tick_params(axis="x", labelbottom=False)
+    
+        # =========================================================================
+        # Legends
+        # =========================================================================
+    
+        ax0.legend(
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax1.legend(
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax2.legend(
+            handles=[
+                Patch(facecolor=DNA_COLOR, alpha=0.6, label=f"DNA fixed TEs {pop}"),
+                Patch(facecolor=RNA_COLOR, alpha=0.6, label=f"RNA fixed TEs {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax3.legend(
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        # =========================================================================
+        # Save
+        # =========================================================================
+    
+        png_file = OUTPUT_DIR / f"{pop}_combined_panels_same_scale_binned{BIN_SIZE}.png"
+        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_same_scale_binned{BIN_SIZE}.svg"
+        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_same_scale_binned{BIN_SIZE}.pdf"
+    
+        plt.savefig(png_file, bbox_inches="tight", dpi=600, transparent=True)
+        plt.savefig(svg_file, bbox_inches="tight", transparent=True)
+        plt.savefig(pdf_file, bbox_inches="tight", transparent=True)
+    
+        plt.close()
+    
+        print(f"Saved {pop}")
+    
+    print("\nDone.")
