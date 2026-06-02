@@ -992,3 +992,326 @@ el output directo de la simulacion termina en .txt para la iteracion que estoy u
     48	1000	1.33801e-05	1.45167e-05	2.78968e-05	6.83536e-06	5.56329e-06	1.23987e-05	33.4503	36.2917	34.871	0.444447	0.245023	0.199424	0	0	00
     49	1000	1.37474e-05	1.47543e-05	2.85018e-05	6.91779e-06	5.51292e-06	1.24307e-05	34.3686	36.8859	35.6272	0.436138	0.242714	0.193424	0	0	00
     50	1000	1.3935e-05	1.50249e-05	2.896e-05	6.9652e-06	5.496e-06	1.24612e-05	34.8376	37.5623	36.1999	0.430291	0.240511	0.189779	0	0	00
+
+
+Entonces para pegar las dos tablas de anteriores usamos este código:
+
+.. code-block:: python
+    
+    from pathlib import Path
+    import re
+    import pandas as pd
+    
+    # =========================
+    # PATHS
+    # =========================
+    
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output")
+    
+    COUNT_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/"
+        "analisis/fixed_unique_tables/generation_count_tables"
+    )
+    
+    OUT_DIR = BASE_DIR / "merged_with_fixed_TE_counts"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # =========================
+    # FILE PATTERNS
+    # =========================
+    
+    main_pattern = re.compile(r"entendiendo2_rep(\d+)\.txt$")
+    count_pattern = re.compile(r"ENT2_\d+_(\d+)_fixed_unique_generation_counts\.csv$")
+    
+    # =========================
+    # INDEX COUNT FILES BY REPLICATE
+    # =========================
+    
+    count_files = {}
+    
+    for f in COUNT_DIR.glob("*_fixed_unique_generation_counts.csv"):
+        m = count_pattern.search(f.name)
+        if m:
+            rep = int(m.group(1))
+            count_files[rep] = f
+    
+    # =========================
+    # MERGE FILES
+    # =========================
+    
+    for main_file in sorted(BASE_DIR.glob("entendiendo2_rep*.txt")):
+    
+        m = main_pattern.search(main_file.name)
+        if not m:
+            continue
+    
+        rep = int(m.group(1))
+    
+        if rep not in count_files:
+            print(f"WARNING: no count file found for replicate {rep}")
+            continue
+    
+        count_file = count_files[rep]
+    
+        print(f"Merging replicate {rep}:")
+        print(f"  main : {main_file.name}")
+        print(f"  count: {count_file.name}")
+    
+        # Read main demographic/heterozygosity table
+        main_df = pd.read_csv(main_file, sep="\t", engine="python")
+    
+        # Remove fully empty rows if present
+        main_df = main_df.dropna(how="all")
+    
+        # Read fixed TE count table
+        count_df = pd.read_csv(count_file)
+    
+        # Ensure Generation is integer in both
+        main_df["Generation"] = main_df["Generation"].astype(int)
+        count_df["Generation"] = count_df["Generation"].astype(int)
+    
+        # Check generation compatibility
+        missing_in_counts = set(main_df["Generation"]) - set(count_df["Generation"])
+        missing_in_main = set(count_df["Generation"]) - set(main_df["Generation"])
+    
+        if missing_in_counts:
+            raise ValueError(
+                f"Replicate {rep}: generations in main file missing from count file. "
+                f"Example: {sorted(list(missing_in_counts))[:10]}"
+            )
+    
+        if missing_in_main:
+            print(
+                f"NOTE: replicate {rep}: count file has extra generations not present "
+                f"in main file. They will be ignored."
+            )
+    
+        # Merge by Generation
+        merged = main_df.merge(count_df, on="Generation", how="left")
+    
+        # Fill fixed TE count columns with zero if needed
+        fixed_cols = [c for c in merged.columns if c.startswith("fixed_")]
+        merged[fixed_cols] = merged[fixed_cols].fillna(0).astype(int)
+    
+        # Save output
+        out_file = OUT_DIR / f"entendiendo2_rep{rep}_merged.txt"
+        merged.to_csv(out_file, sep="\t", index=False)
+    
+    print("Done.")
+    print(f"Output written to: {OUT_DIR}")
+
+
+
+9) Ahora hay que graficar las barras de la frecuencia de los TEs fijados
+---------------------------------------------------------------------------------------------------------------------
+
+
+.. code-block:: python
+
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    from pathlib import Path
+    from matplotlib.patches import Patch
+    
+    # =============================================================================
+    # INPUT / OUTPUT
+    # =============================================================================
+    
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/merged_with_fixed_TE_counts")
+    OUTPUT_DIR = INPUT_DIR / "fixed_TE_overlay_by_population_same_scale"
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    
+    files = sorted(INPUT_DIR.glob("entendiendo2_rep*_merged.txt"))
+    
+    print(f"Files found: {len(files)}")
+    
+    if len(files) == 0:
+        raise FileNotFoundError("No merged files found.")
+    
+    # =============================================================================
+    # SETTINGS
+    # =============================================================================
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    
+    RNA_COLOR = "blue"
+    DNA_COLOR = "red"
+    
+    alpha = 0.08
+    bar_width = 1.0
+    
+    plt.rcParams.update({
+        "figure.dpi": 120,
+        "savefig.dpi": 600,
+        "font.size": 11,
+        "axes.labelsize": 12,
+        "axes.titlesize": 14,
+        "xtick.labelsize": 10,
+        "ytick.labelsize": 10,
+    })
+    
+    # =============================================================================
+    # GLOBAL LIMITS FOR ALL POPULATIONS
+    # =============================================================================
+    
+    GLOBAL_YMAX = 0
+    GLOBAL_XMAX = 0
+    
+    for pop in populations:
+    
+        RNA_COL = f"fixed_RNA_TEs_{pop}"
+        DNA_COL = f"fixed_DNA_TEs_{pop}"
+    
+        for f in files:
+    
+            df = pd.read_csv(
+                f,
+                sep="\t",
+                usecols=["Generation", RNA_COL, DNA_COL]
+            )
+    
+            df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+            df = df.dropna(subset=["Generation"])
+            df["Generation"] = df["Generation"].astype(int)
+    
+            GLOBAL_XMAX = max(GLOBAL_XMAX, df["Generation"].max())
+    
+            total = df[RNA_COL].fillna(0) + df[DNA_COL].fillna(0)
+            GLOBAL_YMAX = max(GLOBAL_YMAX, total.max())
+    
+    GLOBAL_YMAX = max(GLOBAL_YMAX * 1.15, 1)
+    
+    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
+    print(f"GLOBAL_YMAX = {GLOBAL_YMAX}")
+    
+    # =============================================================================
+    # LOOP OVER POPULATIONS
+    # =============================================================================
+    
+    for pop in populations:
+    
+        print(f"\nProcessing {pop}")
+    
+        RNA_COL = f"fixed_RNA_TEs_{pop}"
+        DNA_COL = f"fixed_DNA_TEs_{pop}"
+    
+        fig, ax = plt.subplots(figsize=(18, 7))
+    
+        replicate_counter = 0
+    
+        for f in files:
+    
+            print(f"Plotting {f.name}")
+    
+            df = pd.read_csv(
+                f,
+                sep="\t",
+                usecols=["Generation", RNA_COL, DNA_COL]
+            )
+    
+            df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+            df = df.dropna(subset=["Generation"])
+            df["Generation"] = df["Generation"].astype(int)
+    
+            df[RNA_COL] = df[RNA_COL].fillna(0)
+            df[DNA_COL] = df[DNA_COL].fillna(0)
+    
+            replicate_counter += 1
+    
+            # Keep only rows with fixed TE events.
+            # This does NOT skip the replicate; it only avoids drawing thousands of zero-height bars.
+            df = df[(df[RNA_COL] > 0) | (df[DNA_COL] > 0)]
+    
+            if len(df) == 0:
+                continue
+    
+            df = df.sort_values("Generation")
+    
+            x = df["Generation"]
+    
+            # RNA fixed TEs: blue
+            ax.bar(
+                x,
+                df[RNA_COL],
+                width=bar_width,
+                color=RNA_COLOR,
+                alpha=alpha,
+                linewidth=0
+            )
+    
+            # DNA fixed TEs: red, stacked above RNA
+            ax.bar(
+                x,
+                df[DNA_COL],
+                bottom=df[RNA_COL],
+                width=bar_width,
+                color=DNA_COLOR,
+                alpha=alpha,
+                linewidth=0
+            )
+    
+        print(f"Replicates processed for {pop}: {replicate_counter}")
+    
+        # =========================================================================
+        # STYLE
+        # =========================================================================
+    
+        ax.set_title(f"{pop} fixed TE landscape across all replicates")
+        ax.set_xlabel("Generation")
+        ax.set_ylabel("Fixed TE events")
+    
+        # Same scale for all figures
+        ax.set_ylim(0, GLOBAL_YMAX)
+        ax.set_xlim(GLOBAL_XMAX, 0)
+    
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+    
+        ax.grid(axis="y", color="0.9", linewidth=0.7)
+    
+        # transparent background
+        fig.patch.set_alpha(0)
+        ax.set_facecolor("none")
+    
+        ax.legend(
+            handles=[
+                Patch(facecolor=RNA_COLOR, alpha=0.6, label=f"RNA fixed TEs {pop}"),
+                Patch(facecolor=DNA_COLOR, alpha=0.6, label=f"DNA fixed TEs {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        # =========================================================================
+        # SAVE
+        # =========================================================================
+    
+        png_file = OUTPUT_DIR / f"{pop}_fixed_TE_overlay_same_scale.png"
+        svg_file = OUTPUT_DIR / f"{pop}_fixed_TE_overlay_same_scale.svg"
+        pdf_file = OUTPUT_DIR / f"{pop}_fixed_TE_overlay_same_scale.pdf"
+    
+        plt.savefig(
+            png_file,
+            bbox_inches="tight",
+            dpi=600,
+            transparent=True
+        )
+    
+        plt.savefig(
+            svg_file,
+            bbox_inches="tight",
+            transparent=True
+        )
+    
+        plt.savefig(
+            pdf_file,
+            bbox_inches="tight",
+            transparent=True
+        )
+    
+        plt.close()
+    
+        print(f"Saved {pop}")
+    
+    print("\nDone.")
