@@ -494,7 +494,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     # =============================================================================
     
     INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/merged_with_highfreq_TE_counts")
-    OUTPUT_DIR = INPUT_DIR / "combined_panels_highfreq_binned_summed"
+    OUTPUT_DIR = INPUT_DIR / "combined_panels_highfreq_TEs_split_aligned_only"
     OUTPUT_DIR.mkdir(exist_ok=True)
     
     files = sorted(INPUT_DIR.glob("entendiendo2_rep*_merged.txt"))
@@ -511,7 +511,9 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     populations = ["p1", "p2", "p3", "p4"]
     
     NE_TYPE = "Ne_BOTH"
+    
     BIN_SIZE = 100
+    SPLIT_GENERATION = 1046
     
     DNA_COLOR = "red"
     RNA_COLOR = "blue"
@@ -543,7 +545,26 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         return cols
     
     
-    def bin_dataframe(df, census_col, ne_col, ratio_col, te_cols):
+    def make_split_aligned_edges(max_generation):
+        left_edges = np.arange(SPLIT_GENERATION, 0, -BIN_SIZE)[::-1]
+        right_edges = np.arange(
+            SPLIT_GENERATION,
+            max_generation + BIN_SIZE + 1,
+            BIN_SIZE
+        )
+    
+        edges = np.unique(np.concatenate([left_edges, right_edges]))
+    
+        if edges[0] > 1:
+            edges = np.insert(edges, 0, 1)
+    
+        if edges[-1] < max_generation + 1:
+            edges = np.append(edges, max_generation + 1)
+    
+        return edges
+    
+    
+    def bin_dataframe_normal(df, census_col, ne_col, ratio_col):
     
         df = df.copy()
     
@@ -553,17 +574,43 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
         df["Generation_bin"] = ((df["Generation"] - 1) // BIN_SIZE + 1) * BIN_SIZE
     
-        agg_dict = {
-            census_col: "mean",
-            ne_col: "mean",
-            ratio_col: "mean",
-        }
-    
-        for c in te_cols:
-            agg_dict[c] = "sum"
-    
         binned = (
             df.groupby("Generation_bin")
+            .agg({
+                census_col: "mean",
+                ne_col: "mean",
+                ratio_col: "mean",
+            })
+            .reset_index()
+            .rename(columns={"Generation_bin": "Generation"})
+            .sort_values("Generation")
+        )
+    
+        return binned
+    
+    
+    def bin_dataframe_TE_split_aligned(df, te_cols, bin_edges):
+    
+        df = df.copy()
+    
+        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+        df = df.dropna(subset=["Generation"])
+        df["Generation"] = df["Generation"].astype(int)
+    
+        df["Generation_bin"] = pd.cut(
+            df["Generation"],
+            bins=bin_edges,
+            right=False,
+            labels=bin_edges[:-1]
+        )
+    
+        df = df.dropna(subset=["Generation_bin"])
+        df["Generation_bin"] = df["Generation_bin"].astype(int)
+    
+        agg_dict = {c: "sum" for c in te_cols}
+    
+        binned = (
+            df.groupby("Generation_bin", observed=True)
             .agg(agg_dict)
             .reset_index()
             .rename(columns={"Generation_bin": "Generation"})
@@ -574,10 +621,25 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
     
     # =============================================================================
-    # GLOBAL LIMITS
+    # GLOBAL BIN EDGES
     # =============================================================================
     
     GLOBAL_XMAX = 0
+    
+    for f in files:
+        tmp = pd.read_csv(f, sep="\t", usecols=["Generation"])
+        GLOBAL_XMAX = max(GLOBAL_XMAX, tmp["Generation"].max())
+    
+    bin_edges = make_split_aligned_edges(GLOBAL_XMAX)
+    
+    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
+    print(f"BIN_SIZE = {BIN_SIZE}")
+    print(f"SPLIT_GENERATION = {SPLIT_GENERATION}")
+    
+    # =============================================================================
+    # GLOBAL LIMITS
+    # =============================================================================
+    
     GLOBAL_CENSUS_YMAX = 0
     GLOBAL_NE_YMAX = 0
     GLOBAL_RATIO_YMAX = 0
@@ -595,13 +657,16 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
             df = pd.read_csv(f, sep="\t", usecols=usecols)
     
-            binned = bin_dataframe(df, census_col, ne_col, ratio_col, te_cols)
+            binned_normal = bin_dataframe_normal(
+                df,
+                census_col,
+                ne_col,
+                ratio_col
+            )
     
-            GLOBAL_XMAX = max(GLOBAL_XMAX, binned["Generation"].max())
-    
-            census_vals = binned[census_col].replace(0, np.nan)
-            ne_vals = binned[ne_col].replace(0, np.nan)
-            ratio_vals = binned[ratio_col].replace(0, np.nan)
+            census_vals = binned_normal[census_col].replace(0, np.nan)
+            ne_vals = binned_normal[ne_col].replace(0, np.nan)
+            ratio_vals = binned_normal[ratio_col].replace(0, np.nan)
     
             if census_vals.notna().any():
                 GLOBAL_CENSUS_YMAX = max(GLOBAL_CENSUS_YMAX, census_vals.max())
@@ -612,13 +677,19 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
             if ratio_vals.notna().any():
                 GLOBAL_RATIO_YMAX = max(GLOBAL_RATIO_YMAX, ratio_vals.max())
     
+            binned_te = bin_dataframe_TE_split_aligned(
+                df,
+                te_cols,
+                bin_edges
+            )
+    
             dna_cols = [f"{prefix}_DNA_TEs_{pop}" for prefix in freq_prefixes]
             rna_cols = [f"{prefix}_RNA_TEs_{pop}" for prefix in freq_prefixes]
     
-            binned[f"DNA_total_{pop}"] = binned[dna_cols].fillna(0).sum(axis=1)
-            binned[f"RNA_total_{pop}"] = binned[rna_cols].fillna(0).sum(axis=1)
+            dna_total = binned_te[dna_cols].fillna(0).sum(axis=1)
+            rna_total = binned_te[rna_cols].fillna(0).sum(axis=1)
     
-            te_total = binned[f"DNA_total_{pop}"] + binned[f"RNA_total_{pop}"]
+            te_total = dna_total + rna_total
             GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX, te_total.max())
     
     GLOBAL_CENSUS_YMAX *= 1.05
@@ -626,7 +697,6 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     GLOBAL_RATIO_YMAX *= 1.05
     GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX * 1.15, 1)
     
-    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
     print(f"GLOBAL_CENSUS_YMAX = {GLOBAL_CENSUS_YMAX}")
     print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
     print(f"GLOBAL_TE_YMAX = {GLOBAL_TE_YMAX}")
@@ -667,25 +737,57 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
             df = pd.read_csv(f, sep="\t", usecols=usecols)
     
-            binned = bin_dataframe(df, census_col, ne_col, ratio_col, te_cols)
-            binned = binned.set_index("Generation").sort_index()
+            # Normal binning for Census, Ne, and Gyllenhaal
+            binned_normal = bin_dataframe_normal(
+                df,
+                census_col,
+                ne_col,
+                ratio_col
+            ).set_index("Generation").sort_index()
     
-            generation = binned.index
+            generation_normal = binned_normal.index
     
-            census_vals = binned[census_col].replace(0, np.nan)
-            ne_vals = binned[ne_col].replace(0, np.nan)
-            ratio_vals = binned[ratio_col].replace(0, np.nan)
+            census_vals = binned_normal[census_col].replace(0, np.nan)
+            ne_vals = binned_normal[ne_col].replace(0, np.nan)
+            ratio_vals = binned_normal[ratio_col].replace(0, np.nan)
     
-            ax0.plot(generation, census_vals, color="0.65", alpha=0.25, linewidth=0.6)
-            ax1.plot(generation, ne_vals, color="0.65", alpha=0.25, linewidth=0.6)
-            ax3.plot(generation, ratio_vals, color="0.65", alpha=0.25, linewidth=0.6)
+            ax0.plot(
+                generation_normal,
+                census_vals,
+                color="0.65",
+                alpha=0.25,
+                linewidth=0.6
+            )
+    
+            ax1.plot(
+                generation_normal,
+                ne_vals,
+                color="0.65",
+                alpha=0.25,
+                linewidth=0.6
+            )
+    
+            ax3.plot(
+                generation_normal,
+                ratio_vals,
+                color="0.65",
+                alpha=0.25,
+                linewidth=0.6
+            )
     
             all_census.append(census_vals)
             all_ne.append(ne_vals)
             all_ratio.append(ratio_vals)
     
-            dna_total = binned[dna_cols].fillna(0).sum(axis=1)
-            rna_total = binned[rna_cols].fillna(0).sum(axis=1)
+            # Split-aligned binning only for TEs
+            binned_te = bin_dataframe_TE_split_aligned(
+                df,
+                te_cols,
+                bin_edges
+            ).set_index("Generation").sort_index()
+    
+            dna_total = binned_te[dna_cols].fillna(0).sum(axis=1)
+            rna_total = binned_te[rna_cols].fillna(0).sum(axis=1)
     
             te_df = pd.DataFrame({
                 "DNA": dna_total,
@@ -702,7 +804,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
                     x,
                     te_df["DNA"],
                     width=bar_width,
-                    align="center",
+                    align="edge",
                     color=DNA_COLOR,
                     alpha=alpha_bars,
                     linewidth=0
@@ -713,7 +815,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
                     te_df["RNA"],
                     bottom=te_df["DNA"],
                     width=bar_width,
-                    align="center",
+                    align="edge",
                     color=RNA_COLOR,
                     alpha=alpha_bars,
                     linewidth=0
@@ -723,9 +825,20 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         # MEAN LINES
         # =========================================================================
     
-        mean_census = pd.concat(all_census, axis=1).mean(axis=1, skipna=True).sort_index()
-        mean_ne = pd.concat(all_ne, axis=1).mean(axis=1, skipna=True).sort_index()
-        mean_ratio = pd.concat(all_ratio, axis=1).mean(axis=1, skipna=True).sort_index()
+        mean_census = pd.concat(
+            all_census,
+            axis=1
+        ).mean(axis=1, skipna=True).sort_index()
+    
+        mean_ne = pd.concat(
+            all_ne,
+            axis=1
+        ).mean(axis=1, skipna=True).sort_index()
+    
+        mean_ratio = pd.concat(
+            all_ratio,
+            axis=1
+        ).mean(axis=1, skipna=True).sort_index()
     
         ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
         ax1.plot(mean_ne.index, mean_ne, color="black", linewidth=2)
@@ -743,7 +856,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
         ax0.set_title(
             f"{pop}: Census, {NE_TYPE}, high-frequency TEs, and Gyllenhaal ratio "
-            f"({BIN_SIZE}-generation bins)"
+            f"({BIN_SIZE}-generation bins; TEs split-aligned)"
         )
     
         # =========================================================================
@@ -771,14 +884,18 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         # =========================================================================
     
         ax0.legend(
-            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")],
+            handles=[
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")
+            ],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
         )
     
         ax1.legend(
-            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")],
+            handles=[
+                Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")
+            ],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
@@ -795,7 +912,9 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         )
     
         ax3.legend(
-            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")],
+            handles=[
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")
+            ],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
@@ -805,9 +924,9 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         # SAVE
         # =========================================================================
     
-        png_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_summed_binned{BIN_SIZE}.png"
-        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_summed_binned{BIN_SIZE}.svg"
-        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_summed_binned{BIN_SIZE}.pdf"
+        png_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_TEs_split_aligned_binned{BIN_SIZE}.png"
+        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_TEs_split_aligned_binned{BIN_SIZE}.svg"
+        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_TEs_split_aligned_binned{BIN_SIZE}.pdf"
     
         plt.savefig(png_file, bbox_inches="tight", dpi=600, transparent=True)
         plt.savefig(svg_file, bbox_inches="tight", transparent=True)
