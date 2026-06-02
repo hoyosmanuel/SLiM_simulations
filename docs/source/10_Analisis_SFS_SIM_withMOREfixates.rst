@@ -494,7 +494,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     # =============================================================================
     
     INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/merged_with_highfreq_TE_counts")
-    OUTPUT_DIR = INPUT_DIR / "combined_panels_highfreq_binned"
+    OUTPUT_DIR = INPUT_DIR / "combined_panels_highfreq_binned_summed"
     OUTPUT_DIR.mkdir(exist_ok=True)
     
     files = sorted(INPUT_DIR.glob("entendiendo2_rep*_merged.txt"))
@@ -513,20 +513,13 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     NE_TYPE = "Ne_BOTH"
     BIN_SIZE = 100
     
-    bar_width = BIN_SIZE
-    alpha_bars = 0.10
-    
-    # Color by TE class
-    RNA_COLOR = "blue"
     DNA_COLOR = "red"
+    RNA_COLOR = "blue"
     
-    # Alpha by frequency class
-    freq_classes = [
-        ("fixed", "fixed", 0.55),
-        ("0p9_1p0", "0.9–1.0", 0.35),
-        ("0p8_0p9", "0.8–0.9", 0.22),
-        ("0p7_0p8", "0.7–0.8", 0.12),
-    ]
+    bar_width = BIN_SIZE
+    alpha_bars = 0.12
+    
+    freq_prefixes = ["fixed", "0p9_1p0", "0p8_0p9", "0p7_0p8"]
     
     plt.rcParams.update({
         "figure.dpi": 120,
@@ -539,8 +532,16 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     })
     
     # =============================================================================
-    # FUNCTION: BIN DATA
+    # FUNCTIONS
     # =============================================================================
+    
+    def get_te_cols(pop):
+        cols = []
+        for prefix in freq_prefixes:
+            cols.append(f"{prefix}_DNA_TEs_{pop}")
+            cols.append(f"{prefix}_RNA_TEs_{pop}")
+        return cols
+    
     
     def bin_dataframe(df, census_col, ne_col, ratio_col, te_cols):
     
@@ -571,6 +572,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
         return binned
     
+    
     # =============================================================================
     # GLOBAL LIMITS
     # =============================================================================
@@ -582,30 +584,18 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     GLOBAL_TE_YMAX = 0
     
     for f in files:
-    
         for pop in populations:
     
             census_col = f"Census_{pop}"
             ne_col = f"{NE_TYPE}_{pop}"
             ratio_col = f"Gyllenhaal_ratio_{pop}"
-    
-            te_cols = []
-    
-            for freq_prefix, _, _ in freq_classes:
-                te_cols.append(f"{freq_prefix}_RNA_TEs_{pop}")
-                te_cols.append(f"{freq_prefix}_DNA_TEs_{pop}")
+            te_cols = get_te_cols(pop)
     
             usecols = ["Generation", census_col, ne_col, ratio_col] + te_cols
     
             df = pd.read_csv(f, sep="\t", usecols=usecols)
     
-            binned = bin_dataframe(
-                df,
-                census_col,
-                ne_col,
-                ratio_col,
-                te_cols
-            )
+            binned = bin_dataframe(df, census_col, ne_col, ratio_col, te_cols)
     
             GLOBAL_XMAX = max(GLOBAL_XMAX, binned["Generation"].max())
     
@@ -622,7 +612,13 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
             if ratio_vals.notna().any():
                 GLOBAL_RATIO_YMAX = max(GLOBAL_RATIO_YMAX, ratio_vals.max())
     
-            te_total = binned[te_cols].fillna(0).sum(axis=1)
+            dna_cols = [f"{prefix}_DNA_TEs_{pop}" for prefix in freq_prefixes]
+            rna_cols = [f"{prefix}_RNA_TEs_{pop}" for prefix in freq_prefixes]
+    
+            binned[f"DNA_total_{pop}"] = binned[dna_cols].fillna(0).sum(axis=1)
+            binned[f"RNA_total_{pop}"] = binned[rna_cols].fillna(0).sum(axis=1)
+    
+            te_total = binned[f"DNA_total_{pop}"] + binned[f"RNA_total_{pop}"]
             GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX, te_total.max())
     
     GLOBAL_CENSUS_YMAX *= 1.05
@@ -647,11 +643,10 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         census_col = f"Census_{pop}"
         ne_col = f"{NE_TYPE}_{pop}"
         ratio_col = f"Gyllenhaal_ratio_{pop}"
+        te_cols = get_te_cols(pop)
     
-        te_cols = []
-        for freq_prefix, _, _ in freq_classes:
-            te_cols.append(f"{freq_prefix}_RNA_TEs_{pop}")
-            te_cols.append(f"{freq_prefix}_DNA_TEs_{pop}")
+        dna_cols = [f"{prefix}_DNA_TEs_{pop}" for prefix in freq_prefixes]
+        rna_cols = [f"{prefix}_RNA_TEs_{pop}" for prefix in freq_prefixes]
     
         fig, (ax0, ax1, ax2, ax3) = plt.subplots(
             4, 1,
@@ -666,28 +661,16 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         all_ne = []
         all_ratio = []
     
-        replicate_counter = 0
-    
         for f in files:
-    
-            print(f"Plotting {f.name}")
     
             usecols = ["Generation", census_col, ne_col, ratio_col] + te_cols
     
             df = pd.read_csv(f, sep="\t", usecols=usecols)
     
-            binned = bin_dataframe(
-                df,
-                census_col,
-                ne_col,
-                ratio_col,
-                te_cols
-            )
-    
+            binned = bin_dataframe(df, census_col, ne_col, ratio_col, te_cols)
             binned = binned.set_index("Generation").sort_index()
-            generation = binned.index
     
-            replicate_counter += 1
+            generation = binned.index
     
             census_vals = binned[census_col].replace(0, np.nan)
             ne_vals = binned[ne_col].replace(0, np.nan)
@@ -701,57 +684,43 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
             all_ne.append(ne_vals)
             all_ratio.append(ratio_vals)
     
-            # ---------------------------------------------------------------------
-            # High-frequency TE stacked bars
-            # DNA and RNA stacked together, separated by frequency class alpha
-            # ---------------------------------------------------------------------
+            dna_total = binned[dna_cols].fillna(0).sum(axis=1)
+            rna_total = binned[rna_cols].fillna(0).sum(axis=1)
     
-            te_df = binned[te_cols].fillna(0).copy()
-            te_df = te_df[te_df.sum(axis=1) > 0]
+            te_df = pd.DataFrame({
+                "DNA": dna_total,
+                "RNA": rna_total
+            })
+    
+            te_df = te_df[(te_df["DNA"] > 0) | (te_df["RNA"] > 0)]
     
             if len(te_df) > 0:
     
                 x = te_df.index
-                bottom = np.zeros(len(te_df))
     
-                for freq_prefix, freq_label, freq_alpha in freq_classes:
+                ax2.bar(
+                    x,
+                    te_df["DNA"],
+                    width=bar_width,
+                    align="center",
+                    color=DNA_COLOR,
+                    alpha=alpha_bars,
+                    linewidth=0
+                )
     
-                    dna_col = f"{freq_prefix}_DNA_TEs_{pop}"
-                    rna_col = f"{freq_prefix}_RNA_TEs_{pop}"
-    
-                    dna_vals = te_df[dna_col].values
-                    rna_vals = te_df[rna_col].values
-    
-                    ax2.bar(
-                        x,
-                        dna_vals,
-                        bottom=bottom,
-                        width=bar_width,
-                        align="center",
-                        color=DNA_COLOR,
-                        alpha=freq_alpha,
-                        linewidth=0
-                    )
-    
-                    bottom = bottom + dna_vals
-    
-                    ax2.bar(
-                        x,
-                        rna_vals,
-                        bottom=bottom,
-                        width=bar_width,
-                        align="center",
-                        color=RNA_COLOR,
-                        alpha=freq_alpha,
-                        linewidth=0
-                    )
-    
-                    bottom = bottom + rna_vals
-    
-        print(f"Replicates processed for {pop}: {replicate_counter}")
+                ax2.bar(
+                    x,
+                    te_df["RNA"],
+                    bottom=te_df["DNA"],
+                    width=bar_width,
+                    align="center",
+                    color=RNA_COLOR,
+                    alpha=alpha_bars,
+                    linewidth=0
+                )
     
         # =========================================================================
-        # Mean lines
+        # MEAN LINES
         # =========================================================================
     
         mean_census = pd.concat(all_census, axis=1).mean(axis=1, skipna=True).sort_index()
@@ -763,7 +732,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         ax3.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
     
         # =========================================================================
-        # Labels
+        # LABELS
         # =========================================================================
     
         ax0.set_ylabel("Census")
@@ -778,7 +747,7 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         )
     
         # =========================================================================
-        # Same scales for all populations
+        # SCALES
         # =========================================================================
     
         ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
@@ -798,22 +767,18 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         ax2.tick_params(axis="x", labelbottom=False)
     
         # =========================================================================
-        # Legends
+        # LEGENDS
         # =========================================================================
     
         ax0.legend(
-            handles=[
-                Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")
-            ],
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
         )
     
         ax1.legend(
-            handles=[
-                Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")
-            ],
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
@@ -821,11 +786,8 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
     
         ax2.legend(
             handles=[
-                Patch(facecolor=DNA_COLOR, alpha=0.55, label="DNA fixed"),
-                Patch(facecolor=RNA_COLOR, alpha=0.55, label="RNA fixed"),
-                Patch(facecolor="gray", alpha=0.35, label="0.9–1.0"),
-                Patch(facecolor="gray", alpha=0.22, label="0.8–0.9"),
-                Patch(facecolor="gray", alpha=0.12, label="0.7–0.8"),
+                Patch(facecolor=DNA_COLOR, alpha=0.6, label="DNA high-frequency TEs"),
+                Patch(facecolor=RNA_COLOR, alpha=0.6, label="RNA high-frequency TEs"),
             ],
             frameon=False,
             loc="upper left",
@@ -833,21 +795,19 @@ Aqui juntamos la tabla anterior con la salida original de la simulacion
         )
     
         ax3.legend(
-            handles=[
-                Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")
-            ],
+            handles=[Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
         )
     
         # =========================================================================
-        # Save
+        # SAVE
         # =========================================================================
     
-        png_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_binned{BIN_SIZE}.png"
-        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_binned{BIN_SIZE}.svg"
-        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_binned{BIN_SIZE}.pdf"
+        png_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_summed_binned{BIN_SIZE}.png"
+        svg_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_summed_binned{BIN_SIZE}.svg"
+        pdf_file = OUTPUT_DIR / f"{pop}_combined_panels_highfreq_summed_binned{BIN_SIZE}.pdf"
     
         plt.savefig(png_file, bbox_inches="tight", dpi=600, transparent=True)
         plt.savefig(svg_file, bbox_inches="tight", transparent=True)
