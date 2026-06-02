@@ -193,3 +193,97 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
         print(f"Combined file: {combined_out}")
     else:
         print("No high-frequency TEs found in any file.")
+
+
+2) convertir los datos anteriores en tablas de conteo con humbrales
+-------------------------------------------------------------------
+
+.. code-block:: python
+
+    from pathlib import Path
+    import pandas as pd
+    
+    # =============================================================================
+    # INPUT / OUTPUT
+    # =============================================================================
+    
+    INPUT_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/"
+        "analisis/highfreq_unique_tables"
+    )
+    
+    OUTPUT_DIR = INPUT_DIR / "generation_count_tables"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # =============================================================================
+    # SETTINGS
+    # =============================================================================
+    
+    MAX_GENERATION = 5000
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    te_classes = ["RNA", "DNA"]
+    
+    freq_classes = ["fixed", "0.9-1.0", "0.8-0.9", "0.7-0.8"]
+    
+    # =============================================================================
+    # PROCESS EACH HIGH-FREQUENCY UNIQUE FILE
+    # =============================================================================
+    
+    for csvfile in sorted(INPUT_DIR.glob("*_highfreq_final_state_unique.csv")):
+    
+        print(f"Processing {csvfile.name}")
+    
+        df = pd.read_csv(csvfile)
+    
+        # Use Threshold_Tick as the generation where the TE enters its final frequency class
+        df["Generation"] = df["Threshold_Tick"].astype(int)
+    
+        # Extract TE class and population from TE_Type
+        # Example: RNA_TE_p3 -> TE_CLASS = RNA, POP = p3
+        df["TE_CLASS"] = df["TE_Type"].str.extract(r"^(RNA|DNA)_TE")
+        df["POP"] = df["TE_Type"].str.extract(r"_(p[1-4])$")
+    
+        # Make sure frequency class is treated as text
+        df["Final_Frequency_Class"] = df["Final_Frequency_Class"].astype(str)
+    
+        # Count number of TEs per generation / population / class / frequency class
+        counts = (
+            df.groupby(["Generation", "POP", "TE_CLASS", "Final_Frequency_Class"])
+            .size()
+            .reset_index(name="count")
+        )
+    
+        # Create full generation table
+        out = pd.DataFrame({"Generation": range(1, MAX_GENERATION + 1)})
+    
+        for pop in populations:
+            for te_class in te_classes:
+                for freq_class in freq_classes:
+    
+                    safe_freq_class = (
+                        freq_class
+                        .replace(".", "p")
+                        .replace("-", "_")
+                    )
+    
+                    colname = f"{safe_freq_class}_{te_class}_TEs_{pop}"
+    
+                    tmp = counts[
+                        (counts["POP"] == pop) &
+                        (counts["TE_CLASS"] == te_class) &
+                        (counts["Final_Frequency_Class"] == freq_class)
+                    ][["Generation", "count"]].rename(columns={"count": colname})
+    
+                    out = out.merge(tmp, on="Generation", how="left")
+    
+        # Replace missing values with zero
+        te_cols = [c for c in out.columns if c != "Generation"]
+        out[te_cols] = out[te_cols].fillna(0).astype(int)
+    
+        # Save
+        outfile = OUTPUT_DIR / f"{csvfile.stem}_generation_counts.csv"
+        out.to_csv(outfile, index=False)
+    
+    print("Done.")
+    print(f"Saved tables in: {OUTPUT_DIR}")
