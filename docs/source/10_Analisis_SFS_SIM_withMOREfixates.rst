@@ -21,7 +21,7 @@ El problema con esta aproximación es que cuando un TE llega a una frecuencia de
     
     INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/analisis")
     
-    OUTPUT_DIR = INPUT_DIR / "highfreq_final_state_unique_tables"
+    OUTPUT_DIR = INPUT_DIR / "highfreq_unique_tables"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     
     # =========================
