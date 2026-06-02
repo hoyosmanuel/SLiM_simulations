@@ -79,108 +79,113 @@ El problema con esta aproximación es que cuando un TE llega a una frecuencia de
         if "FIXATION_TICK" in df.columns:
             df["FIXATION_TICK"] = df["FIXATION_TICK"].astype(int)
     
-        final_generation = df["Generation"].max()
-    
-        # -------------------------------------------------
-        # 1. Keep only records from the true final generation
-        # -------------------------------------------------
-    
-        df_final_only = df[df["Generation"] == final_generation].copy()
-    
-        if df_final_only.empty:
-            print(f"  No records found at final generation {final_generation}")
-            continue
-    
-        final_df = df_final_only.drop_duplicates(
-            subset=["TE_Type", "TAG"],
-            keep="last"
-        ).copy()
-    
-        final_df = final_df.rename(columns={
-            "Generation": "Final_Generation",
-            "CARRIER_FREQ": "Final_CARRIER_FREQ"
-        })
-    
-        # Keep only TEs ending at frequency >= 0.7
-        final_df = final_df[final_df["Final_CARRIER_FREQ"] >= MIN_FREQ].copy()
-    
-        if final_df.empty:
-            print(f"  No TEs with final frequency >= {MIN_FREQ}")
-            continue
-    
-        final_df["Final_Frequency_Class"] = final_df["Final_CARRIER_FREQ"].apply(
-            classify_final_frequency
-        )
-    
-        final_df["Threshold_Used"] = final_df["Final_Frequency_Class"].apply(
-            threshold_for_class
-        )
-    
-        # -------------------------------------------------
-        # 2. For each TE, find stable threshold tick
-        # -------------------------------------------------
-    
         result_rows = []
     
-        for _, row in final_df.iterrows():
+        # -------------------------------------------------
+        # Process each TE_Type separately
+        # Example: RNA_TE_p1, DNA_TE_p1, RNA_TE_p2, etc.
+        # -------------------------------------------------
     
-            te_type = row["TE_Type"]
-            tag = row["TAG"]
-            freq_class = row["Final_Frequency_Class"]
-            threshold = row["Threshold_Used"]
+        for te_type in sorted(df["TE_Type"].dropna().unique()):
     
-            te_history = df[
-                (df["TE_Type"] == te_type) &
-                (df["TAG"] == tag)
+            df_type = df[df["TE_Type"] == te_type].copy()
+    
+            if df_type.empty:
+                continue
+    
+            final_generation = df_type["Generation"].max()
+    
+            df_final_only = df_type[
+                df_type["Generation"] == final_generation
             ].copy()
     
-            te_history = te_history.sort_values("Generation").copy()
+            if df_final_only.empty:
+                continue
     
-            if freq_class == "fixed":
-                fixation_tick = row.get("FIXATION_TICK", -1)
+            final_df = df_final_only.drop_duplicates(
+                subset=["TE_Type", "TAG"],
+                keep="last"
+            ).copy()
     
-                if pd.notna(fixation_tick) and int(fixation_tick) != -1:
-                    threshold_tick = int(fixation_tick)
+            final_df = final_df.rename(columns={
+                "Generation": "Final_Generation",
+                "CARRIER_FREQ": "Final_CARRIER_FREQ"
+            })
+    
+            # Keep only TEs ending at frequency >= 0.7
+            final_df = final_df[
+                final_df["Final_CARRIER_FREQ"] >= MIN_FREQ
+            ].copy()
+    
+            if final_df.empty:
+                continue
+    
+            final_df["Final_Frequency_Class"] = final_df[
+                "Final_CARRIER_FREQ"
+            ].apply(classify_final_frequency)
+    
+            final_df["Threshold_Used"] = final_df[
+                "Final_Frequency_Class"
+            ].apply(threshold_for_class)
+    
+            # -------------------------------------------------
+            # For each TE, find stable threshold tick
+            # -------------------------------------------------
+    
+            for _, row in final_df.iterrows():
+    
+                tag = row["TAG"]
+                freq_class = row["Final_Frequency_Class"]
+                threshold = row["Threshold_Used"]
+    
+                te_history = df_type[df_type["TAG"] == tag].copy()
+                te_history = te_history.sort_values("Generation").copy()
+    
+                if freq_class == "fixed":
+                    fixation_tick = row.get("FIXATION_TICK", -1)
+    
+                    if pd.notna(fixation_tick) and int(fixation_tick) != -1:
+                        threshold_tick = int(fixation_tick)
+                    else:
+                        fixed_rows = te_history[
+                            np.isclose(
+                                te_history["CARRIER_FREQ"],
+                                1.0,
+                                atol=FIXED_TOL
+                            )
+                        ]
+    
+                        if fixed_rows.empty:
+                            continue
+    
+                        threshold_tick = int(fixed_rows["Generation"].iloc[0])
+    
                 else:
-                    fixed_rows = te_history[
-                        np.isclose(
-                            te_history["CARRIER_FREQ"],
-                            1.0,
-                            atol=FIXED_TOL
-                        )
+                    # Interpretation B:
+                    # first generation from which the TE remains above
+                    # its threshold until the final generation of this TE_Type
+                    te_history["below_threshold_after_this_point"] = (
+                        te_history["CARRIER_FREQ"][::-1]
+                        .lt(threshold)
+                        .cummax()[::-1]
+                    )
+    
+                    stable_rows = te_history[
+                        (te_history["CARRIER_FREQ"] >= threshold) &
+                        (~te_history["below_threshold_after_this_point"])
                     ]
     
-                    if fixed_rows.empty:
+                    if stable_rows.empty:
                         continue
     
-                    threshold_tick = int(fixed_rows["Generation"].iloc[0])
+                    threshold_tick = int(stable_rows["Generation"].iloc[0])
     
-            else:
-                # Interpretation B:
-                # first generation from which the TE remains above
-                # its threshold until the final generation
-                te_history["below_threshold_after_this_point"] = (
-                    te_history["CARRIER_FREQ"][::-1]
-                    .lt(threshold)
-                    .cummax()[::-1]
-                )
+                outrow = row.copy()
+                outrow["Threshold_Tick"] = threshold_tick
+                outrow["Age_Since_Threshold"] = final_generation - threshold_tick
+                outrow["SourceFile"] = csvfile.name
     
-                stable_rows = te_history[
-                    (te_history["CARRIER_FREQ"] >= threshold) &
-                    (~te_history["below_threshold_after_this_point"])
-                ]
-    
-                if stable_rows.empty:
-                    continue
-    
-                threshold_tick = int(stable_rows["Generation"].iloc[0])
-    
-            outrow = row.copy()
-            outrow["Threshold_Tick"] = threshold_tick
-            outrow["Age_Since_Threshold"] = final_generation - threshold_tick
-            outrow["SourceFile"] = csvfile.name
-    
-            result_rows.append(outrow)
+                result_rows.append(outrow)
     
         if not result_rows:
             print("  No valid high-frequency TEs after threshold search")
