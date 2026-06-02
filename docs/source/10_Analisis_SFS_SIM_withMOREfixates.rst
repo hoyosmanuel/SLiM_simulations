@@ -19,8 +19,12 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
     
     INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/analisis")
     
-    OUTPUT_DIR = INPUT_DIR / "highfreq_unique_tables"
+    OUTPUT_DIR = INPUT_DIR / "highfreq_final_state_unique_tables"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # =========================
+    # SETTINGS
+    # =========================
     
     MIN_FREQ = 0.7
     FIXED_TOL = 1e-9
@@ -77,15 +81,17 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
         final_generation = df["Generation"].max()
     
         # -------------------------------------------------
-        # 1. Get final state of each TE
+        # 1. Keep only records from the true final generation
         # -------------------------------------------------
     
-        df_sorted = df.sort_values(
-            by=["TE_Type", "TAG", "Generation"],
-            ascending=[True, True, True]
-        )
+        df_final_only = df[df["Generation"] == final_generation].copy()
     
-        final_df = df_sorted.drop_duplicates(
+        if df_final_only.empty:
+            print(f"  No records found at final generation {final_generation}")
+            continue
+    
+        # If a TE somehow appears more than once at final generation, keep one
+        final_df = df_final_only.drop_duplicates(
             subset=["TE_Type", "TAG"],
             keep="last"
         ).copy()
@@ -113,7 +119,7 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
     
         # -------------------------------------------------
         # 2. For each TE, find first generation reaching
-        #    its relevant threshold
+        #    the threshold relevant to its FINAL class
         # -------------------------------------------------
     
         result_rows = []
@@ -133,17 +139,22 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
             te_history = te_history.sort_values("Generation")
     
             if freq_class == "fixed":
-                # Prefer recorded fixation tick if available and valid
                 fixation_tick = row.get("FIXATION_TICK", -1)
     
                 if pd.notna(fixation_tick) and int(fixation_tick) != -1:
                     threshold_tick = int(fixation_tick)
                 else:
                     fixed_rows = te_history[
-                        np.isclose(te_history["CARRIER_FREQ"], 1.0, atol=FIXED_TOL)
+                        np.isclose(
+                            te_history["CARRIER_FREQ"],
+                            1.0,
+                            atol=FIXED_TOL
+                        )
                     ]
+    
                     if fixed_rows.empty:
                         continue
+    
                     threshold_tick = int(fixed_rows["Generation"].iloc[0])
     
             else:
@@ -164,7 +175,7 @@ Finalmente busco los TEs que al final de simulación alcanzan un fijación de 1 
             result_rows.append(outrow)
     
         if not result_rows:
-            print(f"  No valid high-frequency TEs after threshold search")
+            print("  No valid high-frequency TEs after threshold search")
             continue
     
         df_unique = pd.DataFrame(result_rows)
