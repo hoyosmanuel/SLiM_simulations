@@ -1,4 +1,5 @@
 Simulation with SFS
+===================
 
 Here we simulate a large population that undergoes an initial phase of growth, reaches a plateau, and remains stable for a period of time. Subsequently, due to an assumed ecological crisis (not explicitly modeled), the census size briefly declines. After this reduction, the population splits into three subpopulations of equal size with no gene flow among them. This represents a scenario of allopatric (vicariant) speciation resulting in a three-way split.
 
