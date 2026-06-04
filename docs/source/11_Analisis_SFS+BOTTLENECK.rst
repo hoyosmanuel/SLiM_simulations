@@ -1491,8 +1491,8 @@ Lo que necesito es combertir el output gigante en una tabla operable
     # INPUT / OUTPUT DIRECTORIES
     # =============================================================================
     
-    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/logs")
-    OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo2_output/analisis")
+    INPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo3_output/logs")
+    OUTPUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo3_output/analisis")
     
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     
@@ -1501,7 +1501,7 @@ Lo que necesito es combertir el output gigante en una tabla operable
     # =============================================================================
     
     pattern = re.compile(
-        r"Generation\s+(\d+),\s+"                  # Generation
+        r"Generation\s+(\d+),\s+"                 # Generation
         r"([A-Z_]+_p\d),\s+"                      # TE_Type
         r"tag\s+(\d+),\s+"                        # TAG
         r"originTick\s+(-?\d+),\s+"               # ORIGINTICK
