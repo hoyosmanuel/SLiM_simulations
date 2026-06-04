@@ -1,5 +1,5 @@
-Simulation with SFS
-===================
+Simulation with SFS + another bottleneck
+========================================
 
 Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de botella para las poblaciones resultanes
 
