@@ -2459,3 +2459,28 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     con.close()
     
     print("Done.")
+
+.. code-block:: bash
+
+    run_umbrales_from_out_sqlite.py
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=umbrales
+    #SBATCH --output=logs/%x_%A_%a.out
+    #SBATCH --error=logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-500%20
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output
+    
+    mkdir -p logs
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    
+    python3 umbrales_from_out_sqlite.py ${SLURM_ARRAY_TASK_ID}
