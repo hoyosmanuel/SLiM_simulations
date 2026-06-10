@@ -2522,7 +2522,7 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
 
 .. code-block:: bash
 
-    nano run_umbrales_from_out_sqlite.py
+    nano run_umbrales_from_out_sqlite.sh
 
 .. code-block:: bash
 
