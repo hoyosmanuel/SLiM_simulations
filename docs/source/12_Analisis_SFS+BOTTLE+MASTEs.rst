@@ -2326,11 +2326,11 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     BIN_SIZE = 100
     SPLIT_GENERATION = 1046
     
-    TE_ORDER = ["DNA", "RNA_TE", "LTR", "SINE"]
+    TE_ORDER = ["DNA", "RNA", "LTR", "SINE"]
     
     TE_COLORS = {
         "DNA": "#D8C9A3",
-        "RNA_TE": "#4E79A7",
+        "RNA": "#4E79A7",
         "LTR": "#76B7B2",
         "SINE": "#B07AA1",
     }
@@ -2746,7 +2746,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
         ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
         ax1.set_ylim(0, GLOBAL_NE_YMAX)
-        ax2.set_ylim(0, GLOBAL_TE_YMAX)
+        ax2.set_ylim(0, 500)
         ax3.set_ylim(0, GLOBAL_RATIO_YMAX)
     
         for ax in (ax0, ax1, ax2, ax3):
@@ -2806,10 +2806,10 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
         ax2.legend(
             handles=[
-                Patch(facecolor=TE_COLORS["SINE"], label="SINE"),
-                Patch(facecolor=TE_COLORS["LTR"], label="LTR"),
-                Patch(facecolor=TE_COLORS["RNA_TE"], label="RNA_TE"),
                 Patch(facecolor=TE_COLORS["DNA"], label="DNA"),
+                Patch(facecolor=TE_COLORS["RNA"], label="RNA"),
+                Patch(facecolor=TE_COLORS["LTR"], label="LTR"),
+                Patch(facecolor=TE_COLORS["SINE"], label="SINE"),
             ],
             frameon=False,
             loc="upper left",
