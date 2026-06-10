@@ -2043,7 +2043,7 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
 
 .. code-block:: python
 
-  umbrales_from_out_sqlite.py
+    nano umbrales_from_out_sqlite.py
 
 .. code-block:: bash
 
@@ -2059,16 +2059,17 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     # PATHS
     # =============================================================================
     
-    LOG_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output/logs")
-    OUT_BASE = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output/analisis")
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output")
+    LOG_DIR = BASE_DIR / "logs"
+    ANALYSIS_DIR = BASE_DIR / "analisis"
     
-    HIGHFREQ_DIR = OUT_BASE / "highfreq_unique_tables"
+    SQLITE_DIR = ANALYSIS_DIR / "sqlite_work"
+    HIGHFREQ_DIR = ANALYSIS_DIR / "highfreq_unique_tables"
     COUNT_DIR = HIGHFREQ_DIR / "generation_count_tables"
-    SQLITE_DIR = OUT_BASE / "sqlite_work"
     
+    SQLITE_DIR.mkdir(parents=True, exist_ok=True)
     HIGHFREQ_DIR.mkdir(parents=True, exist_ok=True)
     COUNT_DIR.mkdir(parents=True, exist_ok=True)
-    SQLITE_DIR.mkdir(parents=True, exist_ok=True)
     
     # =============================================================================
     # SETTINGS
@@ -2077,6 +2078,7 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     MIN_FREQ = 0.7
     FIXED_TOL = 1e-9
     MAX_GENERATION = 5000
+    BATCH_SIZE = 100_000
     
     populations = ["p1", "p2", "p3", "p4"]
     te_classes = ["DNA", "RNA", "LTR", "SINE"]
@@ -2150,6 +2152,13 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
         return freq_class.replace(".", "p").replace("-", "_")
     
     
+    def cleanup_sqlite_files(db_path):
+        for suffix in ["", "-wal", "-shm", "-journal"]:
+            p = Path(str(db_path) + suffix)
+            if p.exists():
+                p.unlink()
+    
+    
     # =============================================================================
     # SELECT INPUT FILE
     # =============================================================================
@@ -2159,310 +2168,361 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     idx = int(sys.argv[1]) - 1
     
     if idx < 0 or idx >= len(out_files):
-        raise IndexError(f"Requested index {idx+1}, but only {len(out_files)} files found.")
+        raise IndexError(f"Requested index {idx + 1}, but only {len(out_files)} files found.")
     
     out_file = out_files[idx]
     stem = out_file.stem
     
-    print(f"Processing {out_file.name}")
-    
-    db_file = SQLITE_DIR / f"{stem}.sqlite"
-    
-    if db_file.exists():
-        db_file.unlink()
-    
-    con = sqlite3.connect(db_file)
-    cur = con.cursor()
-    
-    cur.execute("PRAGMA journal_mode = OFF;")
-    cur.execute("PRAGMA synchronous = OFF;")
-    cur.execute("PRAGMA temp_store = MEMORY;")
-    cur.execute("PRAGMA cache_size = -200000;")
-    
-    cur.execute("""
-    CREATE TABLE final (
-        te_type TEXT,
-        tag INTEGER,
-        origin_tick INTEGER,
-        disabled_tick INTEGER,
-        fixation_metric TEXT,
-        fixation_tick INTEGER,
-        final_generation INTEGER,
-        final_carrier_freq REAL,
-        active_copies INTEGER,
-        disabled_copies INTEGER,
-        active_percent REAL,
-        disabled_percent REAL,
-        source_file TEXT,
-        PRIMARY KEY (te_type, tag)
-    );
-    """)
-    
-    con.commit()
-    
-    # =============================================================================
-    # PASS 1: FINAL STATE PER TE
-    # =============================================================================
-    
-    print("PASS 1: collecting final state per TE...")
-    
-    batch = []
-    n = 0
-    
-    with open(out_file, "r") as fh:
-        for line in fh:
-            m = pattern.search(line)
-            if not m:
-                continue
-    
-            batch.append((
-                m.group(2),
-                int(m.group(3)),
-                int(m.group(4)),
-                int(m.group(5)),
-                m.group(6),
-                int(m.group(7)),
-                int(m.group(1)),
-                float(m.group(8)),
-                int(m.group(9)),
-                int(m.group(10)),
-                float(m.group(11)),
-                float(m.group(12)),
-                out_file.name,
-            ))
-    
-            n += 1
-    
-            if len(batch) >= 100000:
-                cur.executemany("""
-                    INSERT OR REPLACE INTO final VALUES
-                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, batch)
-                con.commit()
-                batch.clear()
-    
-            if n % 1000000 == 0:
-                print(f"  pass 1 parsed {n:,} rows")
-    
-    if batch:
-        cur.executemany("""
-            INSERT OR REPLACE INTO final VALUES
-            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, batch)
-        con.commit()
-    
-    print(f"PASS 1 done. Parsed rows: {n:,}")
-    
-    # =============================================================================
-    # SELECT HIGH-FREQUENCY FINAL TEs INTO MEMORY
-    # =============================================================================
-    
-    print("Selecting high-frequency final TEs...")
-    
-    selected = {}
-    
-    for row in cur.execute("""
-        SELECT * FROM final
-        WHERE final_carrier_freq >= ?
-    """, (MIN_FREQ,)):
-    
-        (
-            te_type,
-            tag,
-            origin_tick,
-            disabled_tick,
-            fixation_metric,
-            fixation_tick,
-            final_generation,
-            final_carrier_freq,
-            active_copies,
-            disabled_copies,
-            active_percent,
-            disabled_percent,
-            source_file,
-        ) = row
-    
-        freq_class = classify_final_frequency(final_carrier_freq)
-    
-        if freq_class == "below_0.7":
-            continue
-    
-        threshold = threshold_for_class(freq_class)
-    
-        selected[(te_type, tag)] = {
-            "TE_Type": te_type,
-            "TAG": tag,
-            "ORIGIN_TICK": origin_tick,
-            "DISABLED_TICK": disabled_tick,
-            "FIXATION_METRIC": fixation_metric,
-            "FIXATION_TICK": fixation_tick,
-            "Final_Generation": final_generation,
-            "Final_CARRIER_FREQ": final_carrier_freq,
-            "Final_Frequency_Class": freq_class,
-            "Threshold_Used": threshold,
-            "ACTIVE_COPIES": active_copies,
-            "DISABLED_COPIES": disabled_copies,
-            "ACTIVE_PERCENT": active_percent,
-            "DISABLED_PERCENT": disabled_percent,
-            "SourceFile": source_file,
-        }
-    
-    print(f"Selected high-frequency TEs: {len(selected):,}")
-    
-    # =============================================================================
-    # PASS 2: STABLE THRESHOLD TICK
-    # =============================================================================
-    
-    print("PASS 2: finding stable threshold ticks...")
-    
-    candidate_tick = {key: None for key in selected}
-    
-    n2 = 0
-    
-    with open(out_file, "r") as fh:
-        for line in fh:
-            m = pattern.search(line)
-            if not m:
-                continue
-    
-            te_type = m.group(2)
-            tag = int(m.group(3))
-            key = (te_type, tag)
-    
-            if key not in selected:
-                continue
-    
-            generation = int(m.group(1))
-            freq = float(m.group(8))
-            threshold = selected[key]["Threshold_Used"]
-    
-            if freq < threshold:
-                candidate_tick[key] = None
-            else:
-                if candidate_tick[key] is None:
-                    candidate_tick[key] = generation
-    
-            n2 += 1
-    
-            if n2 % 1000000 == 0:
-                print(f"  pass 2 matched {n2:,} highfreq rows")
-    
-    print("PASS 2 done.")
-    
-    # =============================================================================
-    # BUILD HIGHFREQ UNIQUE TABLE
-    # =============================================================================
-    
-    highfreq_rows = []
-    
-    for key, rec in selected.items():
-    
-        freq_class = rec["Final_Frequency_Class"]
-        fixation_tick = rec["FIXATION_TICK"]
-    
-        if freq_class == "fixed" and fixation_tick != -1:
-            threshold_tick = fixation_tick
-        else:
-            threshold_tick = candidate_tick.get(key)
-    
-        if threshold_tick is None:
-            continue
-    
-        outrow = rec.copy()
-        outrow["Threshold_Tick"] = int(threshold_tick)
-        outrow["Age_Since_Threshold"] = int(outrow["Final_Generation"]) - int(threshold_tick)
-    
-        highfreq_rows.append(outrow)
-    
-    print(f"High-frequency rows written: {len(highfreq_rows):,}")
-    
-    # =============================================================================
-    # SAVE HIGHFREQ UNIQUE TABLE
-    # =============================================================================
+    db_path = SQLITE_DIR / f"{stem}.sqlite"
     
     highfreq_out = HIGHFREQ_DIR / f"{stem}_highfreq_final_state_unique.csv"
-    
-    highfreq_columns = [
-        "TE_Type",
-        "TAG",
-        "ORIGIN_TICK",
-        "DISABLED_TICK",
-        "FIXATION_METRIC",
-        "FIXATION_TICK",
-        "Final_Generation",
-        "Final_CARRIER_FREQ",
-        "Final_Frequency_Class",
-        "Threshold_Used",
-        "Threshold_Tick",
-        "Age_Since_Threshold",
-        "ACTIVE_COPIES",
-        "DISABLED_COPIES",
-        "ACTIVE_PERCENT",
-        "DISABLED_PERCENT",
-        "SourceFile",
-    ]
-    
-    with open(highfreq_out, "w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=highfreq_columns)
-        writer.writeheader()
-        writer.writerows(highfreq_rows)
-    
-    print(f"Saved: {highfreq_out}")
-    
-    # =============================================================================
-    # GENERATION COUNT TABLE
-    # =============================================================================
-    
-    counts = defaultdict(int)
-    
-    for row in highfreq_rows:
-        generation = int(row["Threshold_Tick"])
-    
-        if generation < 1 or generation > MAX_GENERATION:
-            continue
-    
-        te_class = extract_te_class(row["TE_Type"])
-        pop = extract_pop(row["TE_Type"])
-        freq_class = row["Final_Frequency_Class"]
-    
-        if te_class is None or pop is None:
-            continue
-    
-        counts[(generation, pop, te_class, freq_class)] += 1
-    
     count_out = COUNT_DIR / f"{stem}_highfreq_generation_counts.csv"
     
-    columns = ["Generation"]
+    print(f"Processing {out_file.name}")
+    print(f"SQLite temporary database: {db_path}")
     
-    for pop in populations:
-        for freq_class in freq_classes:
-            for te_class in te_classes:
-                columns.append(f"{safe_freq_class(freq_class)}_{te_class}_TEs_{pop}")
+    # Remove old temporary database if present
+    cleanup_sqlite_files(db_path)
     
-    with open(count_out, "w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=columns)
-        writer.writeheader()
+    success = False
+    conn = None
     
-        for generation in range(1, MAX_GENERATION + 1):
-            outrow = {"Generation": generation}
+    try:
+        # =========================================================================
+        # SQLITE SETUP
+        # =========================================================================
     
-            for pop in populations:
-                for freq_class in freq_classes:
-                    for te_class in te_classes:
-                        col = f"{safe_freq_class(freq_class)}_{te_class}_TEs_{pop}"
-                        outrow[col] = counts[(generation, pop, te_class, freq_class)]
+        conn = sqlite3.connect(db_path)
+        cur = conn.cursor()
     
-            writer.writerow(outrow)
+        cur.execute("PRAGMA journal_mode = OFF;")
+        cur.execute("PRAGMA synchronous = OFF;")
+        cur.execute("PRAGMA temp_store = MEMORY;")
+        cur.execute("PRAGMA locking_mode = EXCLUSIVE;")
     
-    print(f"Saved: {count_out}")
+        cur.execute("""
+            CREATE TABLE final_state (
+                TE_Type TEXT,
+                TAG INTEGER,
+                ORIGIN_TICK INTEGER,
+                DISABLED_TICK INTEGER,
+                FIXATION_METRIC TEXT,
+                FIXATION_TICK INTEGER,
+                Final_Generation INTEGER,
+                Final_CARRIER_FREQ REAL,
+                ACTIVE_COPIES INTEGER,
+                DISABLED_COPIES INTEGER,
+                ACTIVE_PERCENT REAL,
+                DISABLED_PERCENT REAL,
+                SourceFile TEXT,
+                PRIMARY KEY (TE_Type, TAG)
+            );
+        """)
     
-    con.close()
+        conn.commit()
+    
+        # =========================================================================
+        # PASS 1: FINAL STATE PER TE_Type + TAG
+        # =========================================================================
+    
+        print("PASS 1: collecting final state per TE...")
+    
+        insert_sql = """
+            INSERT OR REPLACE INTO final_state (
+                TE_Type,
+                TAG,
+                ORIGIN_TICK,
+                DISABLED_TICK,
+                FIXATION_METRIC,
+                FIXATION_TICK,
+                Final_Generation,
+                Final_CARRIER_FREQ,
+                ACTIVE_COPIES,
+                DISABLED_COPIES,
+                ACTIVE_PERCENT,
+                DISABLED_PERCENT,
+                SourceFile
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """
+    
+        batch = []
+        parsed_rows = 0
+    
+        with open(out_file, "r") as fh:
+            for line in fh:
+                m = pattern.search(line)
+    
+                if not m:
+                    continue
+    
+                parsed_rows += 1
+    
+                batch.append((
+                    m.group(2),
+                    int(m.group(3)),
+                    int(m.group(4)),
+                    int(m.group(5)),
+                    m.group(6),
+                    int(m.group(7)),
+                    int(m.group(1)),
+                    float(m.group(8)),
+                    int(m.group(9)),
+                    int(m.group(10)),
+                    float(m.group(11)),
+                    float(m.group(12)),
+                    out_file.name,
+                ))
+    
+                if len(batch) >= BATCH_SIZE:
+                    cur.executemany(insert_sql, batch)
+                    conn.commit()
+                    batch.clear()
+    
+                if parsed_rows % 1_000_000 == 0:
+                    print(f"  pass 1 parsed {parsed_rows:,} rows")
+    
+        if batch:
+            cur.executemany(insert_sql, batch)
+            conn.commit()
+            batch.clear()
+    
+        print(f"PASS 1 done. Parsed rows: {parsed_rows:,}")
+    
+        # =========================================================================
+        # SELECT HIGH-FREQUENCY FINAL TEs
+        # =========================================================================
+    
+        print("Selecting high-frequency final TEs...")
+    
+        selected = {}
+    
+        cur.execute("""
+            SELECT
+                TE_Type,
+                TAG,
+                ORIGIN_TICK,
+                DISABLED_TICK,
+                FIXATION_METRIC,
+                FIXATION_TICK,
+                Final_Generation,
+                Final_CARRIER_FREQ,
+                ACTIVE_COPIES,
+                DISABLED_COPIES,
+                ACTIVE_PERCENT,
+                DISABLED_PERCENT,
+                SourceFile
+            FROM final_state
+            WHERE Final_CARRIER_FREQ >= ?;
+        """, (MIN_FREQ,))
+    
+        for row in cur.fetchall():
+            (
+                te_type,
+                tag,
+                origin_tick,
+                disabled_tick,
+                fixation_metric,
+                fixation_tick,
+                final_generation,
+                final_freq,
+                active_copies,
+                disabled_copies,
+                active_percent,
+                disabled_percent,
+                source_file,
+            ) = row
+    
+            freq_class = classify_final_frequency(final_freq)
+    
+            if freq_class == "below_0.7":
+                continue
+    
+            threshold = threshold_for_class(freq_class)
+    
+            key = (te_type, tag)
+    
+            selected[key] = {
+                "TE_Type": te_type,
+                "TAG": tag,
+                "ORIGIN_TICK": origin_tick,
+                "DISABLED_TICK": disabled_tick,
+                "FIXATION_METRIC": fixation_metric,
+                "FIXATION_TICK": fixation_tick,
+                "Final_Generation": final_generation,
+                "Final_CARRIER_FREQ": final_freq,
+                "Final_Frequency_Class": freq_class,
+                "Threshold_Used": threshold,
+                "ACTIVE_COPIES": active_copies,
+                "DISABLED_COPIES": disabled_copies,
+                "ACTIVE_PERCENT": active_percent,
+                "DISABLED_PERCENT": disabled_percent,
+                "SourceFile": source_file,
+            }
+    
+        print(f"Selected high-frequency TEs: {len(selected):,}")
+    
+        # =========================================================================
+        # PASS 2: FIND STABLE THRESHOLD TICK
+        # =========================================================================
+    
+        print("PASS 2: finding stable threshold ticks...")
+    
+        candidate_tick = {key: None for key in selected}
+        matched_rows = 0
+    
+        with open(out_file, "r") as fh:
+            for line in fh:
+                m = pattern.search(line)
+    
+                if not m:
+                    continue
+    
+                generation = int(m.group(1))
+                te_type = m.group(2)
+                tag = int(m.group(3))
+                key = (te_type, tag)
+    
+                if key not in selected:
+                    continue
+    
+                freq = float(m.group(8))
+                threshold = selected[key]["Threshold_Used"]
+    
+                if freq < threshold:
+                    candidate_tick[key] = None
+                else:
+                    if candidate_tick[key] is None:
+                        candidate_tick[key] = generation
+    
+                matched_rows += 1
+    
+                if matched_rows % 1_000_000 == 0:
+                    print(f"  pass 2 matched {matched_rows:,} highfreq rows")
+    
+        print("PASS 2 done.")
+    
+        # =========================================================================
+        # BUILD HIGHFREQ UNIQUE TABLE
+        # =========================================================================
+    
+        highfreq_rows = []
+    
+        for key, rec in selected.items():
+            freq_class = rec["Final_Frequency_Class"]
+            fixation_tick = rec["FIXATION_TICK"]
+    
+            if freq_class == "fixed" and fixation_tick != -1:
+                threshold_tick = fixation_tick
+            else:
+                threshold_tick = candidate_tick[key]
+    
+            if threshold_tick is None:
+                continue
+    
+            outrow = rec.copy()
+            outrow["Threshold_Tick"] = int(threshold_tick)
+            outrow["Age_Since_Threshold"] = (
+                int(outrow["Final_Generation"]) - int(threshold_tick)
+            )
+    
+            highfreq_rows.append(outrow)
+    
+        print(f"High-frequency rows written: {len(highfreq_rows):,}")
+    
+        # =========================================================================
+        # SAVE HIGHFREQ UNIQUE TABLE
+        # =========================================================================
+    
+        highfreq_columns = [
+            "TE_Type",
+            "TAG",
+            "ORIGIN_TICK",
+            "DISABLED_TICK",
+            "FIXATION_METRIC",
+            "FIXATION_TICK",
+            "Final_Generation",
+            "Final_CARRIER_FREQ",
+            "Final_Frequency_Class",
+            "Threshold_Used",
+            "Threshold_Tick",
+            "Age_Since_Threshold",
+            "ACTIVE_COPIES",
+            "DISABLED_COPIES",
+            "ACTIVE_PERCENT",
+            "DISABLED_PERCENT",
+            "SourceFile",
+        ]
+    
+        with open(highfreq_out, "w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=highfreq_columns)
+            writer.writeheader()
+            writer.writerows(highfreq_rows)
+    
+        print(f"Saved: {highfreq_out}")
+    
+        # =========================================================================
+        # GENERATION COUNT TABLE
+        # =========================================================================
+    
+        counts = defaultdict(int)
+    
+        for row in highfreq_rows:
+            generation = int(row["Threshold_Tick"])
+    
+            if generation < 1 or generation > MAX_GENERATION:
+                continue
+    
+            te_class = extract_te_class(row["TE_Type"])
+            pop = extract_pop(row["TE_Type"])
+            freq_class = row["Final_Frequency_Class"]
+    
+            if te_class is None or pop is None:
+                continue
+    
+            counts[(generation, pop, te_class, freq_class)] += 1
+    
+        columns = ["Generation"]
+    
+        for pop in populations:
+            for freq_class in freq_classes:
+                for te_class in te_classes:
+                    columns.append(f"{safe_freq_class(freq_class)}_{te_class}_TEs_{pop}")
+    
+        with open(count_out, "w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=columns)
+            writer.writeheader()
+    
+            for generation in range(1, MAX_GENERATION + 1):
+                outrow = {"Generation": generation}
+    
+                for pop in populations:
+                    for freq_class in freq_classes:
+                        for te_class in te_classes:
+                            col = f"{safe_freq_class(freq_class)}_{te_class}_TEs_{pop}"
+                            outrow[col] = counts[(generation, pop, te_class, freq_class)]
+    
+                writer.writerow(outrow)
+    
+        print(f"Saved: {count_out}")
+    
+        success = True
+    
+    finally:
+        if conn is not None:
+            conn.close()
+    
+        if success:
+            print(f"Cleaning temporary SQLite files for {stem}")
+            cleanup_sqlite_files(db_path)
+        else:
+            print(f"Job did not finish successfully. Keeping SQLite file for debugging: {db_path}")
     
     print("Done.")
 
 .. code-block:: bash
 
-    run_umbrales_from_out_sqlite.py
+    nano run_umbrales_from_out_sqlite.py
 
 .. code-block:: bash
 
@@ -2474,7 +2534,9 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
     #SBATCH --cpus-per-task=1
-    #SBATCH --array=1-500%20
+    #SBATCH --array=1-500%10
+    #SBATCH --time=02:00:00
+    #SBATCH --mem=8G
     
     cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output
     
@@ -2482,5 +2544,7 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     
     . $HOME/conda/etc/profile.d/conda.sh
     conda activate biopython
+    
+    export OMP_NUM_THREADS=1
     
     python3 umbrales_from_out_sqlite.py ${SLURM_ARRAY_TASK_ID}
