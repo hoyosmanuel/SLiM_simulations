@@ -2275,4 +2275,4 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     . $HOME/conda/etc/profile.d/conda.sh
     conda activate biopython
     
-    python merger.sh
+    python merger.py
