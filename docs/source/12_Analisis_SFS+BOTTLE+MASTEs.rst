@@ -2037,506 +2037,236 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
 
 
 
-
-2) convertir los datos anteriores en tablas de conteo con humbrales
---------------------------------------------------------------------
-
-.. code-block:: python
-
-    nano umbrales_from_out_sqlite.py
+2) Pasar el output a tablas
+---------------------------
 
 .. code-block:: bash
 
+  to_csv.py
+
+.. code-block:: bash
+
+  from pathlib import Path
+  import re
+  import pandas as pd
+  import sys                                          # <- IMPORTANTE
+  
+  LOG_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output/logs")
+  OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output/analisis")
+  OUT_DIR.mkdir(parents=True, exist_ok=True)
+  
+  pattern = re.compile(
+      r"Generation\s+(\d+),\s+"
+      r"([^,]+),\s+"
+      r"tag\s+(\d+),\s+"
+      r"originTick\s+(-?\d+),\s+"
+      r"disabledTick\s+(-?\d+),\s+"
+      r"disabled75FixedTick\s+(-?\d+),\s+"
+      r"carrier_frequency\s+([0-9.eE+-]+),\s+"
+      r"active_copies\s+(\d+),\s+"
+      r"disabled_copies\s+(\d+),\s+"
+      r"active\s+([0-9.eE+-]+)%,\s+"
+      r"disabled\s+([0-9.eE+-]+)%"
+  )
+  
+  out_files = sorted(LOG_DIR.glob("ENT6_*.out"))
+  idx = int(sys.argv[1]) - 1                         # <- PARA PARALELIZAR
+  out_file = out_files[idx]                          # <- PARA PARALELIZAR
+  
+  rows = []
+  print(f"Parsing {out_file.name}")
+  with open(out_file, "r") as fh:
+      for line in fh:
+          m = pattern.search(line)
+          if not m:
+              continue
+          rows.append({
+              "Generation": int(m.group(1)),
+              "TE_Type": m.group(2),
+              "TAG": int(m.group(3)),
+              "ORIGIN_TICK": int(m.group(4)),
+              "DISABLED_TICK": int(m.group(5)),
+              "FIXATION_TICK": int(m.group(6)),
+              "CARRIER_FREQ": float(m.group(7)),
+              "ACTIVE_COPIES": int(m.group(8)),
+              "DISABLED_COPIES": int(m.group(9)),
+              "ACTIVE_PERCENT": float(m.group(10)),
+              "DISABLED_PERCENT": float(m.group(11)),
+              "SourceFile": out_file.name,
+          })
+  
+  if len(rows) == 0:
+      print(f"  WARNING: no TE rows found in {out_file.name}")
+  else:
+      df = pd.DataFrame(rows)
+      out_csv = OUT_DIR / f"{out_file.stem}.csv"
+      df.to_csv(out_csv, index=False)
+      print(f"  saved {out_csv} with {len(df)} rows")
+  
+  print("Done.")
+
+Crear el lanzador
+
+.. code-block:: bash
+
+  run_to_csv.py
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=toCSV
+  #SBATCH --output=logs/%x_%A_%a.out
+  #SBATCH --error=logs/%x_%A_%a.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+  #SBATCH --cpus-per-task=1
+  #SBATCH --array=1-500%50
+  
+  cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output
+  
+  mkdir -p logs
+  
+  . $HOME/conda/etc/profile.d/conda.sh
+  conda activate biopython
+  
+  python to_csv.py ${SLURM_ARRAY_TASK_ID}
+
+3) Merge the tables
+-------------------
+Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos de crear
+
+.. code-block:: bash
+
+  nano merger.py
+
+.. code-block:: python 
+
     from pathlib import Path
+    import pandas as pd
     import re
-    import csv
-    import sys
-    import sqlite3
-    import numpy as np
-    from collections import defaultdict
     
-    # =============================================================================
+    # =====================================================
     # PATHS
-    # =============================================================================
+    # =====================================================
     
-    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output")
-    LOG_DIR = BASE_DIR / "logs"
-    ANALYSIS_DIR = BASE_DIR / "analisis"
-    
-    SQLITE_DIR = ANALYSIS_DIR / "sqlite_work"
-    HIGHFREQ_DIR = ANALYSIS_DIR / "highfreq_unique_tables"
-    COUNT_DIR = HIGHFREQ_DIR / "generation_count_tables"
-    
-    SQLITE_DIR.mkdir(parents=True, exist_ok=True)
-    HIGHFREQ_DIR.mkdir(parents=True, exist_ok=True)
-    COUNT_DIR.mkdir(parents=True, exist_ok=True)
-    
-    # =============================================================================
-    # SETTINGS
-    # =============================================================================
-    
-    MIN_FREQ = 0.7
-    FIXED_TOL = 1e-9
-    MAX_GENERATION = 5000
-    BATCH_SIZE = 100_000
-    
-    populations = ["p1", "p2", "p3", "p4"]
-    te_classes = ["DNA", "RNA", "LTR", "SINE"]
-    freq_classes = ["fixed", "0.9-1.0", "0.8-0.9", "0.7-0.8"]
-    
-    # =============================================================================
-    # REGEX
-    # =============================================================================
-    
-    pattern = re.compile(
-        r"Generation\s+(\d+),\s+"
-        r"([^,]+),\s+"
-        r"tag\s+(\d+),\s+"
-        r"originTick\s+(-?\d+),\s+"
-        r"disabledTick\s+(-?\d+),\s+"
-        r"([A-Za-z0-9_]+Tick)\s+(-?\d+),\s+"
-        r"carrier_frequency\s+([0-9.eE+-]+),\s+"
-        r"active_copies\s+(\d+),\s+"
-        r"disabled_copies\s+(\d+),\s+"
-        r"active\s+([0-9.eE+-]+)%,\s+"
-        r"disabled\s+([0-9.eE+-]+)%"
+    DEMOGRAPHY_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output"
     )
     
-    # =============================================================================
-    # FUNCTIONS
-    # =============================================================================
+    COUNTS_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output/"
+        "analisis/highfreq_unique_tables/generation_count_tables"
+    )
     
-    def classify_final_frequency(freq):
-        if np.isclose(freq, 1.0, atol=FIXED_TOL):
-            return "fixed"
-        elif 0.9 <= freq < 1.0:
-            return "0.9-1.0"
-        elif 0.8 <= freq < 0.9:
-            return "0.8-0.9"
-        elif 0.7 <= freq < 0.8:
-            return "0.7-0.8"
-        else:
-            return "below_0.7"
+    OUTPUT_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output/"
+        "merged_with_highfreq_TE_counts"
+    )
     
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     
-    def threshold_for_class(freq_class):
-        if freq_class == "fixed":
-            return 1.0
-        elif freq_class == "0.9-1.0":
-            return 0.9
-        elif freq_class == "0.8-0.9":
-            return 0.8
-        elif freq_class == "0.7-0.8":
-            return 0.7
-        return None
+    # =====================================================
+    # FILES
+    # =====================================================
     
+    rep_files = sorted(DEMOGRAPHY_DIR.glob("entendiendo6_rep*.txt"))
     
-    def extract_te_class(te_type):
-        if te_type.startswith("DNA_TE"):
-            return "DNA"
-        if te_type.startswith("RNA_TE"):
-            return "RNA"
-        if te_type.startswith("LTR_TE"):
-            return "LTR"
-        if te_type.startswith("SINE_TE"):
-            return "SINE"
-        return None
+    print(f"Found {len(rep_files)} demographic files")
     
+    # =====================================================
+    # MERGE
+    # =====================================================
     
-    def extract_pop(te_type):
-        m = re.search(r"_(p[1-4])$", te_type)
-        return m.group(1) if m else None
+    for rep_file in rep_files:
     
+        m = re.search(r"rep(\d+)", rep_file.name)
     
-    def safe_freq_class(freq_class):
-        return freq_class.replace(".", "p").replace("-", "_")
+        if m is None:
+            continue
     
+        rep_id = int(m.group(1))
     
-    def cleanup_sqlite_files(db_path):
-        for suffix in ["", "-wal", "-shm", "-journal"]:
-            p = Path(str(db_path) + suffix)
-            if p.exists():
-                p.unlink()
-    
-    
-    # =============================================================================
-    # SELECT INPUT FILE
-    # =============================================================================
-    
-    out_files = sorted(LOG_DIR.glob("ENT6_*.out"))
-    
-    idx = int(sys.argv[1]) - 1
-    
-    if idx < 0 or idx >= len(out_files):
-        raise IndexError(f"Requested index {idx + 1}, but only {len(out_files)} files found.")
-    
-    out_file = out_files[idx]
-    stem = out_file.stem
-    
-    db_path = SQLITE_DIR / f"{stem}.sqlite"
-    
-    highfreq_out = HIGHFREQ_DIR / f"{stem}_highfreq_final_state_unique.csv"
-    count_out = COUNT_DIR / f"{stem}_highfreq_generation_counts.csv"
-    
-    print(f"Processing {out_file.name}")
-    print(f"SQLite temporary database: {db_path}")
-    
-    # Remove old temporary database if present
-    cleanup_sqlite_files(db_path)
-    
-    success = False
-    conn = None
-    
-    try:
-        # =========================================================================
-        # SQLITE SETUP
-        # =========================================================================
-    
-        conn = sqlite3.connect(db_path)
-        cur = conn.cursor()
-    
-        cur.execute("PRAGMA journal_mode = OFF;")
-        cur.execute("PRAGMA synchronous = OFF;")
-        cur.execute("PRAGMA temp_store = MEMORY;")
-        cur.execute("PRAGMA locking_mode = EXCLUSIVE;")
-    
-        cur.execute("""
-            CREATE TABLE final_state (
-                TE_Type TEXT,
-                TAG INTEGER,
-                ORIGIN_TICK INTEGER,
-                DISABLED_TICK INTEGER,
-                FIXATION_METRIC TEXT,
-                FIXATION_TICK INTEGER,
-                Final_Generation INTEGER,
-                Final_CARRIER_FREQ REAL,
-                ACTIVE_COPIES INTEGER,
-                DISABLED_COPIES INTEGER,
-                ACTIVE_PERCENT REAL,
-                DISABLED_PERCENT REAL,
-                SourceFile TEXT,
-                PRIMARY KEY (TE_Type, TAG)
-            );
-        """)
-    
-        conn.commit()
-    
-        # =========================================================================
-        # PASS 1: FINAL STATE PER TE_Type + TAG
-        # =========================================================================
-    
-        print("PASS 1: collecting final state per TE...")
-    
-        insert_sql = """
-            INSERT OR REPLACE INTO final_state (
-                TE_Type,
-                TAG,
-                ORIGIN_TICK,
-                DISABLED_TICK,
-                FIXATION_METRIC,
-                FIXATION_TICK,
-                Final_Generation,
-                Final_CARRIER_FREQ,
-                ACTIVE_COPIES,
-                DISABLED_COPIES,
-                ACTIVE_PERCENT,
-                DISABLED_PERCENT,
-                SourceFile
+        count_files = list(
+            COUNTS_DIR.glob(
+                f"ENT6_*_{rep_id}_highfreq_generation_counts.csv"
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-        """
+        )
     
-        batch = []
-        parsed_rows = 0
+        if len(count_files) == 0:
+            print(f"Missing counts file for rep {rep_id}")
+            continue
     
-        with open(out_file, "r") as fh:
-            for line in fh:
-                m = pattern.search(line)
+        count_file = count_files[0]
     
-                if not m:
-                    continue
+        print(f"Merging rep {rep_id}")
     
-                parsed_rows += 1
+        # -----------------------------------------
+        # read files
+        # -----------------------------------------
     
-                batch.append((
-                    m.group(2),
-                    int(m.group(3)),
-                    int(m.group(4)),
-                    int(m.group(5)),
-                    m.group(6),
-                    int(m.group(7)),
-                    int(m.group(1)),
-                    float(m.group(8)),
-                    int(m.group(9)),
-                    int(m.group(10)),
-                    float(m.group(11)),
-                    float(m.group(12)),
-                    out_file.name,
-                ))
+        demo = pd.read_csv(rep_file, sep="\t")
     
-                if len(batch) >= BATCH_SIZE:
-                    cur.executemany(insert_sql, batch)
-                    conn.commit()
-                    batch.clear()
+        counts = pd.read_csv(count_file)
     
-                if parsed_rows % 1_000_000 == 0:
-                    print(f"  pass 1 parsed {parsed_rows:,} rows")
+        # -----------------------------------------
+        # merge
+        # -----------------------------------------
     
-        if batch:
-            cur.executemany(insert_sql, batch)
-            conn.commit()
-            batch.clear()
+        merged = demo.merge(
+            counts,
+            on="Generation",
+            how="left"
+        )
     
-        print(f"PASS 1 done. Parsed rows: {parsed_rows:,}")
+        # -----------------------------------------
+        # fill missing TE counts with zero
+        # -----------------------------------------
     
-        # =========================================================================
-        # SELECT HIGH-FREQUENCY FINAL TEs
-        # =========================================================================
-    
-        print("Selecting high-frequency final TEs...")
-    
-        selected = {}
-    
-        cur.execute("""
-            SELECT
-                TE_Type,
-                TAG,
-                ORIGIN_TICK,
-                DISABLED_TICK,
-                FIXATION_METRIC,
-                FIXATION_TICK,
-                Final_Generation,
-                Final_CARRIER_FREQ,
-                ACTIVE_COPIES,
-                DISABLED_COPIES,
-                ACTIVE_PERCENT,
-                DISABLED_PERCENT,
-                SourceFile
-            FROM final_state
-            WHERE Final_CARRIER_FREQ >= ?;
-        """, (MIN_FREQ,))
-    
-        for row in cur.fetchall():
-            (
-                te_type,
-                tag,
-                origin_tick,
-                disabled_tick,
-                fixation_metric,
-                fixation_tick,
-                final_generation,
-                final_freq,
-                active_copies,
-                disabled_copies,
-                active_percent,
-                disabled_percent,
-                source_file,
-            ) = row
-    
-            freq_class = classify_final_frequency(final_freq)
-    
-            if freq_class == "below_0.7":
-                continue
-    
-            threshold = threshold_for_class(freq_class)
-    
-            key = (te_type, tag)
-    
-            selected[key] = {
-                "TE_Type": te_type,
-                "TAG": tag,
-                "ORIGIN_TICK": origin_tick,
-                "DISABLED_TICK": disabled_tick,
-                "FIXATION_METRIC": fixation_metric,
-                "FIXATION_TICK": fixation_tick,
-                "Final_Generation": final_generation,
-                "Final_CARRIER_FREQ": final_freq,
-                "Final_Frequency_Class": freq_class,
-                "Threshold_Used": threshold,
-                "ACTIVE_COPIES": active_copies,
-                "DISABLED_COPIES": disabled_copies,
-                "ACTIVE_PERCENT": active_percent,
-                "DISABLED_PERCENT": disabled_percent,
-                "SourceFile": source_file,
-            }
-    
-        print(f"Selected high-frequency TEs: {len(selected):,}")
-    
-        # =========================================================================
-        # PASS 2: FIND STABLE THRESHOLD TICK
-        # =========================================================================
-    
-        print("PASS 2: finding stable threshold ticks...")
-    
-        candidate_tick = {key: None for key in selected}
-        matched_rows = 0
-    
-        with open(out_file, "r") as fh:
-            for line in fh:
-                m = pattern.search(line)
-    
-                if not m:
-                    continue
-    
-                generation = int(m.group(1))
-                te_type = m.group(2)
-                tag = int(m.group(3))
-                key = (te_type, tag)
-    
-                if key not in selected:
-                    continue
-    
-                freq = float(m.group(8))
-                threshold = selected[key]["Threshold_Used"]
-    
-                if freq < threshold:
-                    candidate_tick[key] = None
-                else:
-                    if candidate_tick[key] is None:
-                        candidate_tick[key] = generation
-    
-                matched_rows += 1
-    
-                if matched_rows % 1_000_000 == 0:
-                    print(f"  pass 2 matched {matched_rows:,} highfreq rows")
-    
-        print("PASS 2 done.")
-    
-        # =========================================================================
-        # BUILD HIGHFREQ UNIQUE TABLE
-        # =========================================================================
-    
-        highfreq_rows = []
-    
-        for key, rec in selected.items():
-            freq_class = rec["Final_Frequency_Class"]
-            fixation_tick = rec["FIXATION_TICK"]
-    
-            if freq_class == "fixed" and fixation_tick != -1:
-                threshold_tick = fixation_tick
-            else:
-                threshold_tick = candidate_tick[key]
-    
-            if threshold_tick is None:
-                continue
-    
-            outrow = rec.copy()
-            outrow["Threshold_Tick"] = int(threshold_tick)
-            outrow["Age_Since_Threshold"] = (
-                int(outrow["Final_Generation"]) - int(threshold_tick)
-            )
-    
-            highfreq_rows.append(outrow)
-    
-        print(f"High-frequency rows written: {len(highfreq_rows):,}")
-    
-        # =========================================================================
-        # SAVE HIGHFREQ UNIQUE TABLE
-        # =========================================================================
-    
-        highfreq_columns = [
-            "TE_Type",
-            "TAG",
-            "ORIGIN_TICK",
-            "DISABLED_TICK",
-            "FIXATION_METRIC",
-            "FIXATION_TICK",
-            "Final_Generation",
-            "Final_CARRIER_FREQ",
-            "Final_Frequency_Class",
-            "Threshold_Used",
-            "Threshold_Tick",
-            "Age_Since_Threshold",
-            "ACTIVE_COPIES",
-            "DISABLED_COPIES",
-            "ACTIVE_PERCENT",
-            "DISABLED_PERCENT",
-            "SourceFile",
+        te_cols = [
+            c for c in counts.columns
+            if c != "Generation"
         ]
     
-        with open(highfreq_out, "w", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=highfreq_columns)
-            writer.writeheader()
-            writer.writerows(highfreq_rows)
+        merged[te_cols] = (
+            merged[te_cols]
+            .fillna(0)
+            .astype(int)
+        )
     
-        print(f"Saved: {highfreq_out}")
+        # -----------------------------------------
+        # save
+        # -----------------------------------------
     
-        # =========================================================================
-        # GENERATION COUNT TABLE
-        # =========================================================================
+        outfile = (
+            OUTPUT_DIR /
+            f"entendiendo6_rep{rep_id}_merged.txt"
+        )
     
-        counts = defaultdict(int)
+        merged.to_csv(
+            outfile,
+            sep="\t",
+            index=False
+        )
     
-        for row in highfreq_rows:
-            generation = int(row["Threshold_Tick"])
-    
-            if generation < 1 or generation > MAX_GENERATION:
-                continue
-    
-            te_class = extract_te_class(row["TE_Type"])
-            pop = extract_pop(row["TE_Type"])
-            freq_class = row["Final_Frequency_Class"]
-    
-            if te_class is None or pop is None:
-                continue
-    
-            counts[(generation, pop, te_class, freq_class)] += 1
-    
-        columns = ["Generation"]
-    
-        for pop in populations:
-            for freq_class in freq_classes:
-                for te_class in te_classes:
-                    columns.append(f"{safe_freq_class(freq_class)}_{te_class}_TEs_{pop}")
-    
-        with open(count_out, "w", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=columns)
-            writer.writeheader()
-    
-            for generation in range(1, MAX_GENERATION + 1):
-                outrow = {"Generation": generation}
-    
-                for pop in populations:
-                    for freq_class in freq_classes:
-                        for te_class in te_classes:
-                            col = f"{safe_freq_class(freq_class)}_{te_class}_TEs_{pop}"
-                            outrow[col] = counts[(generation, pop, te_class, freq_class)]
-    
-                writer.writerow(outrow)
-    
-        print(f"Saved: {count_out}")
-    
-        success = True
-    
-    finally:
-        if conn is not None:
-            conn.close()
-    
-        if success:
-            print(f"Cleaning temporary SQLite files for {stem}")
-            cleanup_sqlite_files(db_path)
-        else:
-            print(f"Job did not finish successfully. Keeping SQLite file for debugging: {db_path}")
+        print(f"  saved {outfile}")
     
     print("Done.")
 
 .. code-block:: bash
 
-    nano run_umbrales_from_out_sqlite.sh
+  nano run_merger.sh
 
-.. code-block:: bash
+.. code-block:: python 
 
     #!/bin/bash
-    #SBATCH --job-name=umbrales
+    #SBATCH --job-name=merger
     #SBATCH --output=logs/%x_%A_%a.out
     #SBATCH --error=logs/%x_%A_%a.err
     #SBATCH --partition=nocona
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
     #SBATCH --cpus-per-task=1
-    #SBATCH --array=1-500%10
-    #SBATCH --time=02:00:00
-    #SBATCH --mem=8G
     
     cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output
     
@@ -2545,6 +2275,4 @@ Aqui voy a simular el mismo SLIM anterior pero voy a adicionar un cuello de bote
     . $HOME/conda/etc/profile.d/conda.sh
     conda activate biopython
     
-    export OMP_NUM_THREADS=1
-    
-    python3 umbrales_from_out_sqlite.py ${SLURM_ARRAY_TASK_ID}
+    python merger.sh
