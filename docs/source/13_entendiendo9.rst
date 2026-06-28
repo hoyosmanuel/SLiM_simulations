@@ -2089,7 +2089,7 @@ copias desactivadas
 
 .. code-block:: bash
 
-  to_csv.py
+  running_entendiendo9.slim.sh
 
 .. code-block:: bash
 
@@ -2119,68 +2119,71 @@ copias desactivadas
 
 .. code-block:: bash
 
-  from pathlib import Path
-  import re
-  import pandas as pd
-  import sys
-  
-  LOG_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/logs")
-  OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/analisis")
-  OUT_DIR.mkdir(parents=True, exist_ok=True)
-  
-  pattern = re.compile(
-      r"Generation\s+(\d+),\s+"
-      r"([^,]+),\s+"
-      r"tag\s+(\d+),\s+"
-      r"originTick\s+(-?\d+),\s+"
-      r"disabledTick\s+(-?\d+),\s+"
-      r"disabled75FixedTick\s+(-?\d+),\s+"
-      r"carrier_frequency\s+([0-9.eE+-]+),\s+"
-      r"active_copies\s+(\d+),\s+"
-      r"disabled_copies\s+(\d+),\s+"
-      r"active\s+([0-9.eE+-]+)%,\s+"
-      r"disabled\s+([0-9.eE+-]+)%"
-  )
-  
-  out_files = sorted(LOG_DIR.glob("ENT9_*.out"))
-  
-  idx = int(sys.argv[1]) - 1
-  out_file = out_files[idx]
-  
-  rows = []
-  
-  print(f"Parsing {out_file.name}", flush=True)
-  
-  with open(out_file, "r") as fh:
-      for line in fh:
-          m = pattern.search(line)
-          if not m:
-              continue
-  
-          rows.append({
-              "Generation": int(m.group(1)),
-              "TE_Type": m.group(2),
-              "TAG": int(m.group(3)),
-              "ORIGIN_TICK": int(m.group(4)),
-              "DISABLED_TICK": int(m.group(5)),
-              "FIXATION_TICK": int(m.group(6)),
-              "CARRIER_FREQ": float(m.group(7)),
-              "ACTIVE_COPIES": int(m.group(8)),
-              "DISABLED_COPIES": int(m.group(9)),
-              "ACTIVE_PERCENT": float(m.group(10)),
-              "DISABLED_PERCENT": float(m.group(11)),
-              "SourceFile": out_file.name,
-          })
-  
-  if len(rows) == 0:
-      print(f"WARNING: no TE rows found in {out_file.name}", flush=True)
-  else:
-      df = pd.DataFrame(rows)
-      out_csv = OUT_DIR / f"{out_file.stem}.csv"
-      df.to_csv(out_csv, index=False)
-      print(f"saved {out_csv} with {len(df)} rows", flush=True)
-  
-  print("Done.", flush=True)
+    from pathlib import Path
+    import re
+    import pandas as pd
+    import sys
+    
+    LOG_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/logs")
+    OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/analisis")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    pattern = re.compile(
+        r"Generation\s+(\d+),\s+"
+        r"([^,]+),\s+"
+        r"tag\s+(\d+),\s+"
+        r"originTick\s+(-?\d+),\s+"
+        r"disabledTick\s+(-?\d+),\s+"
+        r"[^,\s]+\s+(-?\d+),\s+"
+        r"carrier_frequency\s+([0-9.eE+-]+),\s+"
+        r"active_copies\s+(\d+),\s+"
+        r"disabled_copies\s+(\d+),\s+"
+        r"active\s+([0-9.eE+-]+)%,\s+"
+        r"disabled\s+([0-9.eE+-]+)%"
+    )
+    
+    out_files = sorted(
+        LOG_DIR.glob("ENT9_*.out"),
+        key=lambda p: int(re.search(r"_(\d+)\.out$", p.name).group(1))
+    )
+    
+    idx = int(sys.argv[1]) - 1
+    out_file = out_files[idx]
+    
+    rows = []
+    
+    print(f"Parsing {out_file.name}", flush=True)
+    
+    with open(out_file, "r") as fh:
+        for line in fh:
+            m = pattern.search(line)
+            if not m:
+                continue
+    
+            rows.append({
+                "Generation": int(m.group(1)),
+                "TE_Type": m.group(2),
+                "TAG": int(m.group(3)),
+                "ORIGIN_TICK": int(m.group(4)),
+                "DISABLED_TICK": int(m.group(5)),
+                "FIXATION_TICK": int(m.group(6)),
+                "CARRIER_FREQ": float(m.group(7)),
+                "ACTIVE_COPIES": int(m.group(8)),
+                "DISABLED_COPIES": int(m.group(9)),
+                "ACTIVE_PERCENT": float(m.group(10)),
+                "DISABLED_PERCENT": float(m.group(11)),
+                "SourceFile": out_file.name,
+            })
+    
+    if len(rows) == 0:
+        print(f"WARNING: no TE rows found in {out_file.name}", flush=True)
+    else:
+        df = pd.DataFrame(rows)
+        out_csv = OUT_DIR / f"{out_file.stem}.csv"
+        df.to_csv(out_csv, index=False)
+        print(f"saved {out_csv} with {len(df)} rows", flush=True)
+    
+    print("Done.", flush=True)
 
 
 4) Crear el lanzador
@@ -2362,7 +2365,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
 
 
 
-4) Calcular las frecuencias altas y dibujar
+6) Calcular las frecuencias altas y dibujar
 -------------------------------------------
 
 .. code-block:: bash
