@@ -2121,7 +2121,7 @@ copias desactivadas
 
     from pathlib import Path
     import re
-    import pandas as pd
+    import csv
     import sys
     
     LOG_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/logs")
@@ -2149,18 +2149,37 @@ copias desactivadas
     
     idx = int(sys.argv[1]) - 1
     out_file = out_files[idx]
+    out_csv = OUT_DIR / f"{out_file.stem}.csv"
     
-    rows = []
+    header = [
+        "Generation",
+        "TE_Type",
+        "TAG",
+        "ORIGIN_TICK",
+        "DISABLED_TICK",
+        "FIXATION_TICK",
+        "CARRIER_FREQ",
+        "ACTIVE_COPIES",
+        "DISABLED_COPIES",
+        "ACTIVE_PERCENT",
+        "DISABLED_PERCENT",
+        "SourceFile",
+    ]
     
     print(f"Parsing {out_file.name}", flush=True)
     
-    with open(out_file, "r") as fh:
+    n = 0
+    
+    with open(out_file, "r") as fh, open(out_csv, "w", newline="") as outfh:
+        writer = csv.DictWriter(outfh, fieldnames=header)
+        writer.writeheader()
+    
         for line in fh:
             m = pattern.search(line)
             if not m:
                 continue
     
-            rows.append({
+            writer.writerow({
                 "Generation": int(m.group(1)),
                 "TE_Type": m.group(2),
                 "TAG": int(m.group(3)),
@@ -2175,13 +2194,12 @@ copias desactivadas
                 "SourceFile": out_file.name,
             })
     
-    if len(rows) == 0:
+            n += 1
+    
+    print(f"saved {out_csv} with {n} rows", flush=True)
+    
+    if n == 0:
         print(f"WARNING: no TE rows found in {out_file.name}", flush=True)
-    else:
-        df = pd.DataFrame(rows)
-        out_csv = OUT_DIR / f"{out_file.stem}.csv"
-        df.to_csv(out_csv, index=False)
-        print(f"saved {out_csv} with {len(df)} rows", flush=True)
     
     print("Done.", flush=True)
 
@@ -2222,150 +2240,401 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
 
 .. code-block:: bash
 
-  nano merger.py
+    nano make_highfreq_generation_counts.py
 
-.. code-block:: python 
+.. code-block:: bash
+    
+    from pathlib import Path
+    import csv
+    import re
+    from collections import defaultdict
+    
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output")
+    IN_DIR = BASE_DIR / "analisis"
+    
+    OUT_DIR = BASE_DIR / "analisis/highfreq_unique_tables/generation_count_tables"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    csv_files = sorted(
+        IN_DIR.glob("ENT9_*.csv"),
+        key=lambda p: int(re.search(r"_(\d+)\.csv$", p.name).group(1))
+    )
+    
+    bins = [
+        ("0p7_0p8", 0.7, 0.8),
+        ("0p8_0p9", 0.8, 0.9),
+        ("0p9_1p0", 0.9, 1.0),
+        ("fixed", 1.0, 1.0000001),
+    ]
+    
+    print(f"Found {len(csv_files)} CSV files", flush=True)
+    
+    for f in csv_files:
+    
+        rep = int(re.search(r"_(\d+)\.csv$", f.name).group(1))
+        print(f"Processing rep {rep}: {f.name}", flush=True)
+    
+        trajectories = defaultdict(list)
+        all_generations = set()
+    
+        with open(f, "r") as fh:
+            reader = csv.DictReader(fh)
+    
+            for row in reader:
+                gen = int(row["Generation"])
+                te_type = row["TE_Type"]
+                tag = row["TAG"]
+                freq = float(row["CARRIER_FREQ"])
+    
+                key = (te_type, tag)
+    
+                trajectories[key].append((gen, freq))
+                all_generations.add(gen)
+    
+        counts = defaultdict(lambda: defaultdict(int))
+    
+        for (te_type, tag), traj in trajectories.items():
+    
+            traj.sort(key=lambda x: x[0])
+    
+            final_freq = traj[-1][1]
+    
+            selected_bin = None
+            threshold = None
+    
+            for bin_name, lo, hi in bins:
+                if final_freq >= lo and final_freq < hi:
+                    selected_bin = bin_name
+                    threshold = lo
+                    break
+    
+            if selected_bin is None:
+                continue
+    
+            permanent_start = None
+            still_above = True
+    
+            for gen, freq in reversed(traj):
+                if freq < threshold:
+                    still_above = False
+                    break
+                permanent_start = gen
+    
+            if permanent_start is None:
+                continue
+    
+            te_class, _, pop = te_type.partition("_TE_")
+    
+            col = f"{selected_bin}_{te_class}_TEs_{pop}"
+            counts[permanent_start][col] += 1
+    
+        generations = sorted(all_generations)
+    
+        te_classes = ["DNA", "RNA", "LTR", "SINE"]
+        pops = ["p1", "p2", "p3", "p4"]
+    
+        columns = ["Generation"]
+    
+        for bin_name, lo, hi in bins:
+            for te_class in te_classes:
+                for pop in pops:
+                    columns.append(f"{bin_name}_{te_class}_TEs_{pop}")
+    
+        out_file = OUT_DIR / f"ENT9_24711090_{rep}_highfreq_generation_counts.csv"
+    
+        with open(out_file, "w", newline="") as outfh:
+            writer = csv.DictWriter(outfh, fieldnames=columns)
+            writer.writeheader()
+    
+            for gen in generations:
+                row = {"Generation": gen}
+    
+                for c in columns[1:]:
+                    row[c] = counts[gen].get(c, 0)
+    
+                writer.writerow(row)
+    
+        print(f"  saved {out_file}", flush=True)
+    
+    print("Done.", flush=True)
 
-  from pathlib import Path
-  import pandas as pd
-  import re
-  
-  BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output")
-  IN_DIR = BASE_DIR / "analisis"
-  
-  OUT_DIR = (
-      BASE_DIR /
-      "analisis/highfreq_unique_tables/generation_count_tables"
-  )
-  
-  OUT_DIR.mkdir(parents=True, exist_ok=True)
-  
-  csv_files = sorted(
-      IN_DIR.glob("ENT9_*.csv"),
-      key=lambda p: int(re.search(r"_(\d+)\.csv$", p.name).group(1))
-  )
-  
-  print(f"Found {len(csv_files)} CSV files")
-  
-  freq_bins = {
-      "fixed": (1.0, 1.0000001),
-      "0p9_1p0": (0.9, 1.0),
-      "0p8_0p9": (0.8, 0.9),
-      "0p7_0p8": (0.7, 0.8),
-  }
-  
-  te_classes = ["DNA", "RNA", "LTR", "SINE"]
-  pops = ["p1", "p2", "p3", "p4"]
-  
-  for f in csv_files:
-  
-      m = re.search(r"_(\d+)\.csv$", f.name)
-      if m is None:
-          print(f"Skipping {f.name}: no replica number")
-          continue
-  
-      rep_id = int(m.group(1))
-  
-      print(f"Processing rep {rep_id}: {f.name}")
-  
-      df = pd.read_csv(f)
-  
-      required = ["Generation", "TE_Type", "TAG", "CARRIER_FREQ"]
-      missing = [c for c in required if c not in df.columns]
-  
-      if missing:
-          raise ValueError(f"{f.name} is missing columns: {missing}")
-  
-      df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
-      df["CARRIER_FREQ"] = pd.to_numeric(df["CARRIER_FREQ"], errors="coerce")
-  
-      df = df.dropna(subset=["Generation", "CARRIER_FREQ"])
-      df["Generation"] = df["Generation"].astype(int)
-  
-      out = pd.DataFrame({
-          "Generation": sorted(df["Generation"].unique())
-      })
-  
-      for prefix, (lo, hi) in freq_bins.items():
-          for te_class in te_classes:
-              for pop in pops:
-  
-                  colname = f"{prefix}_{te_class}_TEs_{pop}"
-  
-                  te_label = f"{te_class}_TE_{pop}"
-  
-                  if prefix == "fixed":
-                      sub = df[
-                          (df["TE_Type"] == te_label) &
-                          (df["CARRIER_FREQ"] >= 1.0)
-                      ]
-                  else:
-                      sub = df[
-                          (df["TE_Type"] == te_label) &
-                          (df["CARRIER_FREQ"] >= lo) &
-                          (df["CARRIER_FREQ"] < hi)
-                      ]
-  
-                  if len(sub) == 0:
-                      counts = pd.DataFrame({
-                          "Generation": out["Generation"],
-                          colname: 0
-                      })
-                  else:
-                      counts = (
-                          sub
-                          .drop_duplicates(["Generation", "TAG"])
-                          .groupby("Generation")
-                          .size()
-                          .reset_index(name=colname)
-                      )
-  
-                  out = out.merge(
-                      counts,
-                      on="Generation",
-                      how="left"
-                  )
-  
-                  out[colname] = out[colname].fillna(0).astype(int)
-  
-      outfile = (
-          OUT_DIR /
-          f"ENT9_24711090_{rep_id}_highfreq_generation_counts.csv"
-      )
-  
-      out.to_csv(outfile, index=False)
-  
-      print(f"  saved {outfile}")
-  
-  print("Done.")
+
+
+5) CONTADOR
+-------------------
+Este script identifica los elementos transponibles (TEs) que al final de la simulación alcanzan altas frecuencias o fijación y determina la generación en la que cada uno de ellos superó permanentemente el umbral correspondiente. Primero, clasifica cada TE según su frecuencia final en una de cuatro categorías: [0.7–0.8), [0.8–0.9), [0.9–1.0) o fijado (1.0). Después, recorre la trayectoria temporal de cada TE para encontrar la primera generación a partir de la cual nunca vuelve a caer por debajo del límite inferior de su categoría. Finalmente, para cada generación, clase de TE (DNA, RNA, LTR y SINE), población (p1–p4) y categoría de frecuencia, registra el número de TEs únicos que entraron permanentemente en esa categoría durante esa generación. El resultado es una tabla que resume la acumulación temporal de TEs de alta frecuencia a lo largo de la historia demográfica simulada y que posteriormente se utiliza para su visualización y análisis.
 
 .. code-block:: bash
 
-  nano run_merger.sh
+  nano make_highfreq_generation_counts.py
+
+.. code-block:: python 
+
+    from pathlib import Path
+    import csv
+    import re
+    import sys
+    from collections import defaultdict
+    
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output")
+    IN_DIR = BASE_DIR / "analisis"
+    
+    OUT_DIR = BASE_DIR / "analisis/highfreq_unique_tables/generation_count_tables"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    csv_files = sorted(
+        IN_DIR.glob("ENT9_*.csv"),
+        key=lambda p: int(re.search(r"_(\d+)\.csv$", p.name).group(1))
+    )
+    
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python3 make_highfreq_generation_counts.py <array_index>")
+    
+    idx = int(sys.argv[1]) - 1
+    
+    if idx < 0 or idx >= len(csv_files):
+        raise SystemExit(f"Index {idx + 1} out of range. Found {len(csv_files)} CSV files.")
+    
+    f = csv_files[idx]
+    
+    bins = [
+        ("0p7_0p8", 0.7, 0.8),
+        ("0p8_0p9", 0.8, 0.9),
+        ("0p9_1p0", 0.9, 1.0),
+        ("fixed", 1.0, 1.0000001),
+    ]
+    
+    te_classes = ["DNA", "RNA", "LTR", "SINE"]
+    pops = ["p1", "p2", "p3", "p4"]
+    
+    rep = int(re.search(r"_(\d+)\.csv$", f.name).group(1))
+    
+    print(f"Processing rep {rep}: {f.name}", flush=True)
+    
+    trajectories = defaultdict(list)
+    all_generations = set()
+    
+    with open(f, "r") as fh:
+        reader = csv.DictReader(fh)
+    
+        for row in reader:
+            gen = int(row["Generation"])
+            te_type = row["TE_Type"]
+            tag = row["TAG"]
+            freq = float(row["CARRIER_FREQ"])
+    
+            trajectories[(te_type, tag)].append((gen, freq))
+            all_generations.add(gen)
+    
+    print(f"Loaded {len(trajectories)} TE trajectories", flush=True)
+    
+    counts = defaultdict(lambda: defaultdict(int))
+    
+    for (te_type, tag), traj in trajectories.items():
+    
+        traj.sort(key=lambda x: x[0])
+    
+        final_freq = traj[-1][1]
+    
+        selected_bin = None
+        threshold = None
+    
+        for bin_name, lo, hi in bins:
+            if final_freq >= lo and final_freq < hi:
+                selected_bin = bin_name
+                threshold = lo
+                break
+    
+        if selected_bin is None:
+            continue
+    
+        permanent_start = None
+    
+        for gen, freq in reversed(traj):
+            if freq < threshold:
+                break
+            permanent_start = gen
+    
+        if permanent_start is None:
+            continue
+    
+        te_class, _, pop = te_type.partition("_TE_")
+    
+        col = f"{selected_bin}_{te_class}_TEs_{pop}"
+        counts[permanent_start][col] += 1
+    
+    columns = ["Generation"]
+    
+    for bin_name, lo, hi in bins:
+        for te_class in te_classes:
+            for pop in pops:
+                columns.append(f"{bin_name}_{te_class}_TEs_{pop}")
+    
+    out_file = OUT_DIR / f"ENT9_24711090_{rep}_highfreq_generation_counts.csv"
+    
+    with open(out_file, "w", newline="") as outfh:
+        writer = csv.DictWriter(outfh, fieldnames=columns)
+        writer.writeheader()
+    
+        for gen in sorted(all_generations):
+            row = {"Generation": gen}
+    
+            for c in columns[1:]:
+                row[c] = counts[gen].get(c, 0)
+    
+            writer.writerow(row)
+    
+    print(f"saved {out_file}", flush=True)
+    print("Done.", flush=True)
+
+.. code-block:: bash
+
+  run_highfreq_counts.sh
 
 .. code-block:: python 
 
     #!/bin/bash
-    #SBATCH --job-name=merger
+    #SBATCH --job-name=hiFreq9
     #SBATCH --output=logs/%x_%A_%a.out
     #SBATCH --error=logs/%x_%A_%a.err
     #SBATCH --partition=nocona
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
     #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%2
     
-    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
     
     mkdir -p logs
+    mkdir -p analisis/highfreq_unique_tables/generation_count_tables
     
     . $HOME/conda/etc/profile.d/conda.sh
     conda activate biopython
     
-    python3 merger.py
+    python3 make_highfreq_generation_counts.py ${SLURM_ARRAY_TASK_ID}
 
 
 
-6) Calcular las frecuencias altas y dibujar
+6) Crear el mezclador
+---------------------------
+
+.. code-block:: bash
+
+  nano merger.py
+
+.. code-block:: bash
+
+    from pathlib import Path
+    import pandas as pd
+    import re
+    
+    DEMOGRAPHY_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output"
+    )
+    
+    COUNTS_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/"
+        "analisis/highfreq_unique_tables/generation_count_tables"
+    )
+    
+    OUTPUT_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/"
+        "merged_with_highfreq_TE_counts"
+    )
+    
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    rep_files = sorted(
+        DEMOGRAPHY_DIR.glob("entendiendo9_rep*.txt"),
+        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+    )
+    
+    print(f"Found {len(rep_files)} demographic files")
+    
+    for rep_file in rep_files:
+    
+        m = re.search(r"rep(\d+)", rep_file.name)
+    
+        if m is None:
+            continue
+    
+        rep_id = int(m.group(1))
+    
+        count_files = list(
+            COUNTS_DIR.glob(
+                f"ENT9_*_{rep_id}_highfreq_generation_counts.csv"
+            )
+        )
+    
+        if len(count_files) == 0:
+            print(f"Missing counts file for rep {rep_id}")
+            continue
+    
+        if len(count_files) > 1:
+            raise RuntimeError(f"Multiple count files found for rep {rep_id}: {count_files}")
+    
+        count_file = count_files[0]
+    
+        print(f"Merging rep {rep_id}")
+        print(f"  demo:   {rep_file.name}")
+        print(f"  counts: {count_file.name}")
+    
+        demo = pd.read_csv(rep_file, sep="\t")
+        counts = pd.read_csv(count_file)
+    
+        demo["Generation"] = pd.to_numeric(demo["Generation"], errors="coerce")
+        counts["Generation"] = pd.to_numeric(counts["Generation"], errors="coerce")
+    
+        demo = demo.dropna(subset=["Generation"])
+        counts = counts.dropna(subset=["Generation"])
+    
+        demo["Generation"] = demo["Generation"].astype(int)
+        counts["Generation"] = counts["Generation"].astype(int)
+    
+        merged = demo.merge(
+            counts,
+            on="Generation",
+            how="left"
+        )
+    
+        te_cols = [
+            c for c in counts.columns
+            if c != "Generation"
+        ]
+    
+        merged[te_cols] = (
+            merged[te_cols]
+            .fillna(0)
+            .astype(int)
+        )
+    
+        outfile = (
+            OUTPUT_DIR /
+            f"entendiendo9_rep{rep_id}_merged.txt"
+        )
+    
+        merged.to_csv(
+            outfile,
+            sep="\t",
+            index=False
+        )
+    
+        print(f"  saved {outfile}")
+    
+    print("Done.")
+
+
+
+7) Crear el lanzador de mezclador
+----------------------------------
+
+.. code-block:: bash
+
+  python3 merger.py
+
+
+
+7) Calcular las frecuencias altas y dibujar
 -------------------------------------------
 
 .. code-block:: bash
@@ -2375,7 +2644,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
 .. code-block:: bash
 
     # ===============================================================================
-    # MAKE TRANSPARENT PLOTS ONLY
+    # MAKE TRANSPARENT PLOTS ONLY - entendiendo9
     # ===============================================================================
     
     import pandas as pd
@@ -2385,18 +2654,19 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     from pathlib import Path
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
+    import re
     
     # ===============================================================================
     # PATHS
     # ===============================================================================
     
-    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo6_output")
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output")
     
     MERGED_DIR = BASE_DIR / "merged_with_highfreq_TE_counts"
     
     PLOT_DIR = (
         MERGED_DIR /
-        "combined_panels_highfreq_TEs_split_aligned_only_transparent"
+        "combined_panels_highfreq_TEs_transparent_v2"
     )
     
     PLOT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2409,7 +2679,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
     NE_TYPE = "Ne_BOTH"
     
-    BIN_SIZE = 100
+    BIN_SIZE = 100          # cambia esto si quieres bins más pequeños o más grandes
     SPLIT_GENERATION = 1046
     
     TE_ORDER = ["DNA", "RNA", "LTR", "SINE"]
@@ -2556,7 +2826,10 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     # LOAD FILES
     # ===============================================================================
     
-    plot_files = sorted(MERGED_DIR.glob("entendiendo6_rep*_merged.txt"))
+    plot_files = sorted(
+        MERGED_DIR.glob("entendiendo9_rep*_merged.txt"),
+        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+    )
     
     print(f"Files found for plotting: {len(plot_files)}")
     
@@ -2647,7 +2920,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     GLOBAL_CENSUS_YMAX *= 1.05
     GLOBAL_NE_YMAX *= 1.05
     GLOBAL_RATIO_YMAX *= 1.05
-    GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX * 1.15, 1)
+    GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX * 1.20, 1)
     
     print(f"GLOBAL_CENSUS_YMAX = {GLOBAL_CENSUS_YMAX}")
     print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
@@ -2710,6 +2983,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
             ne_vals = binned_normal[ne_col].replace(0, np.nan)
             ratio_vals = binned_normal[ratio_col].replace(0, np.nan)
     
+            # 50 trajectories in gray
             ax0.plot(
                 binned_normal.index,
                 census_vals,
@@ -2739,7 +3013,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
             all_ratio.append(ratio_vals)
     
             # -----------------------------------------------------------------------
-            # Split-aligned binning only for TEs
+            # TE binning
             # -----------------------------------------------------------------------
     
             binned_te = bin_dataframe_TE_split_aligned(
@@ -2754,6 +3028,32 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
                 te_df[te_class] = sum_te_class(binned_te, pop, te_class)
     
             all_te_by_rep.append(te_df)
+    
+            # -----------------------------------------------------------------------
+            # Gray stacked bars for this replicate
+            # -----------------------------------------------------------------------
+    
+            te_df_nonzero = te_df[(te_df[TE_ORDER].sum(axis=1) > 0)].copy()
+    
+            if len(te_df_nonzero) > 0:
+    
+                x_rep = te_df_nonzero.index
+                bottom_rep = np.zeros(len(te_df_nonzero))
+    
+                for te_class in TE_ORDER:
+    
+                    ax2.bar(
+                        x_rep,
+                        te_df_nonzero[te_class],
+                        bottom=bottom_rep,
+                        width=BIN_SIZE,
+                        align="edge",
+                        color="0.55",
+                        alpha=0.06,
+                        linewidth=0
+                    )
+    
+                    bottom_rep = bottom_rep + te_df_nonzero[te_class].values
     
         # ===========================================================================
         # Mean lines
@@ -2779,7 +3079,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
         ax3.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
     
         # ===========================================================================
-        # Mean stacked TE bars
+        # Mean stacked TE bars in colors
         # ===========================================================================
     
         te_mean = pd.concat(
@@ -2805,11 +3105,25 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
                     width=BIN_SIZE,
                     align="edge",
                     color=TE_COLORS[te_class],
-                    alpha=1.0,
-                    linewidth=0
+                    alpha=0.95,
+                    linewidth=0.15,
+                    edgecolor="black"
                 )
     
                 bottom = bottom + te_mean[te_class].values
+    
+        # ===========================================================================
+        # Split line
+        # ===========================================================================
+    
+        for ax in (ax0, ax1, ax2, ax3):
+            ax.axvline(
+                SPLIT_GENERATION,
+                color="black",
+                linestyle="--",
+                linewidth=1,
+                alpha=0.8
+            )
     
         # ===========================================================================
         # Labels
@@ -2822,8 +3136,8 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
         ax3.set_xlabel("Generation")
     
         ax0.set_title(
-            f"{pop}: Census, {NE_TYPE}, high-frequency TEs, and Gyllenhaal ratio "
-            f"({BIN_SIZE}-generation bins; TEs split-aligned)"
+            f"{pop}: Census, {NE_TYPE}, high-frequency TE events, and Gyllenhaal ratio "
+            f"({BIN_SIZE}-generation bins)"
         )
     
         # ===========================================================================
@@ -2832,7 +3146,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
         ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
         ax1.set_ylim(0, GLOBAL_NE_YMAX)
-        ax2.set_ylim(0, 500)
+        ax2.set_ylim(0, GLOBAL_TE_YMAX)
         ax3.set_ylim(0, GLOBAL_RATIO_YMAX)
     
         for ax in (ax0, ax1, ax2, ax3):
@@ -2840,6 +3154,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
             ax.set_facecolor("none")
             ax.patch.set_alpha(0)
     
+            # eje X invertido: pasado a la izquierda, presente a la derecha
             ax.set_xlim(GLOBAL_XMAX, 0)
     
             ax.spines["top"].set_visible(False)
@@ -2865,6 +3180,14 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
                 Line2D(
                     [0],
                     [0],
+                    color="0.65",
+                    lw=1,
+                    alpha=0.8,
+                    label="Replicates"
+                ),
+                Line2D(
+                    [0],
+                    [0],
                     color="black",
                     lw=2,
                     label=f"Mean Census {pop}"
@@ -2880,6 +3203,14 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
                 Line2D(
                     [0],
                     [0],
+                    color="0.65",
+                    lw=1,
+                    alpha=0.8,
+                    label="Replicates"
+                ),
+                Line2D(
+                    [0],
+                    [0],
                     color="black",
                     lw=2,
                     label=f"Mean {NE_TYPE} {pop}"
@@ -2892,6 +3223,7 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
         ax2.legend(
             handles=[
+                Patch(facecolor="0.55", alpha=0.25, label="Replicate TE bars"),
                 Patch(facecolor=TE_COLORS["DNA"], label="DNA"),
                 Patch(facecolor=TE_COLORS["RNA"], label="RNA"),
                 Patch(facecolor=TE_COLORS["LTR"], label="LTR"),
@@ -2904,6 +3236,14 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
         ax3.legend(
             handles=[
+                Line2D(
+                    [0],
+                    [0],
+                    color="0.65",
+                    lw=1,
+                    alpha=0.8,
+                    label="Replicates"
+                ),
                 Line2D(
                     [0],
                     [0],
@@ -2929,17 +3269,17 @@ Aquí hay que combinar la salida .txt de SLIM con la tabla que reciéb acabamos 
     
         png_file = (
             PLOT_DIR /
-            f"{pop}_combined_panels_highfreq_TEs_split_aligned_binned{BIN_SIZE}_transparent.png"
+            f"{pop}_combined_panels_highfreq_TEs_binned{BIN_SIZE}_transparent_v2.png"
         )
     
         svg_file = (
             PLOT_DIR /
-            f"{pop}_combined_panels_highfreq_TEs_split_aligned_binned{BIN_SIZE}_transparent.svg"
+            f"{pop}_combined_panels_highfreq_TEs_binned{BIN_SIZE}_transparent_v2.svg"
         )
     
         pdf_file = (
             PLOT_DIR /
-            f"{pop}_combined_panels_highfreq_TEs_split_aligned_binned{BIN_SIZE}_transparent.pdf"
+            f"{pop}_combined_panels_highfreq_TEs_binned{BIN_SIZE}_transparent_v2.pdf"
         )
     
         plt.savefig(
