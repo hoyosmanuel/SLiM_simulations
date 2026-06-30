@@ -3289,9 +3289,21 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
     cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
     
-    mkdir -p msmc2_pipeline/vcf
     mkdir -p msmc2_pipeline/logs
-    nano trees_to_vcf.py
+    mkdir -p msmc2_pipeline/neutral_vcf_AT
+    mkdir -p msmc2_pipeline/masks
+    
+    mkdir -p msmc2_pipeline/individual_vcfs_p2_4inds
+    mkdir -p msmc2_pipeline/individual_vcfs_p3_4inds
+    mkdir -p msmc2_pipeline/individual_vcfs_p4_4inds
+    
+    mkdir -p msmc2_pipeline/multihetsep_p2_4inds
+    mkdir -p msmc2_pipeline/multihetsep_p3_4inds
+    mkdir -p msmc2_pipeline/multihetsep_p4_4inds
+    
+    mkdir -p msmc2_pipeline/msmc2_p2_4inds_8haps
+    mkdir -p msmc2_pipeline/msmc2_p3_4inds_8haps
+    mkdir -p msmc2_pipeline/msmc2_p4_4inds_8haps
 
 .. code-block:: bash
 
