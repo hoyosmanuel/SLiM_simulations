@@ -3537,3 +3537,336 @@ generate_multihetsep.py:
     --mask msmc2_pipeline/masks/chr1.mask.bed.gz \
     msmc2_pipeline/subset_vcf/rep1_p2_4inds_neutral.vcf.gz \
     > msmc2_pipeline/multihetsep/rep1_p2_4inds.multihetsep.txt
+
+
+
+
+
+
+
+
+
+
+
+
+8) Calcular el MSMC2 de la simulación MEJOR
+--------------------------------------------
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
+    
+    mkdir -p msmc2_pipeline/logs
+    mkdir -p msmc2_pipeline/neutral_vcf_AT
+    mkdir -p msmc2_pipeline/individual_vcfs_p2_4inds
+    mkdir -p msmc2_pipeline/masks
+    mkdir -p msmc2_pipeline/multihetsep_p2_4inds
+    mkdir -p msmc2_pipeline/msmc2_p2_4inds_8haps
+
+.. code-block:: bash
+
+    nano trees_to_neutral_vcf.py
+
+.. code-block:: bash
+
+    from pathlib import Path
+    import re
+    import sys
+    import tskit
+    
+    TREE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/trees")
+    OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/msmc2_pipeline/neutral_vcf_AT")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    NEUTRAL_TYPES = {1, 6}
+    
+    tree_files = sorted(
+        TREE_DIR.glob("entendiendo9_rep*_sampled.trees"),
+        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+    )
+    
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python3 trees_to_neutral_vcf.py <array_index>")
+    
+    idx = int(sys.argv[1]) - 1
+    
+    if idx < 0 or idx >= len(tree_files):
+        raise SystemExit(f"Index {idx + 1} out of range. Found {len(tree_files)} tree files.")
+    
+    tree_file = tree_files[idx]
+    rep = int(re.search(r"rep(\d+)", tree_file.name).group(1))
+    
+    out_vcf = OUT_DIR / f"entendiendo9_rep{rep}_neutral_m1_m6_AT.vcf"
+    
+    print(f"Loading {tree_file}", flush=True)
+    ts = tskit.load(tree_file)
+    
+    tables = ts.dump_tables()
+    tables.sites.clear()
+    tables.mutations.clear()
+    
+    kept_sites = 0
+    kept_mutations = 0
+    dropped_sites = 0
+    dropped_mutations = 0
+    
+    for site in ts.sites():
+        neutral_muts = []
+    
+        for mut in site.mutations:
+            is_neutral = False
+    
+            for item in mut.metadata.get("mutation_list", []):
+                if item.get("mutation_type") in NEUTRAL_TYPES:
+                    is_neutral = True
+                    break
+    
+            if is_neutral:
+                neutral_muts.append(mut)
+            else:
+                dropped_mutations += 1
+    
+        if len(neutral_muts) == 0:
+            dropped_sites += 1
+            continue
+    
+        new_site_id = tables.sites.add_row(
+            position=site.position,
+            ancestral_state="A",
+            metadata=site.metadata
+        )
+    
+        kept_sites += 1
+        old_mut_to_new_mut = {}
+    
+        for mut in neutral_muts:
+            if mut.parent == tskit.NULL:
+                new_parent = tskit.NULL
+            elif mut.parent in old_mut_to_new_mut:
+                new_parent = old_mut_to_new_mut[mut.parent]
+            else:
+                new_parent = tskit.NULL
+    
+            new_mut_id = tables.mutations.add_row(
+                site=new_site_id,
+                node=mut.node,
+                derived_state="T",
+                parent=new_parent,
+                metadata=mut.metadata,
+                time=mut.time
+            )
+    
+            old_mut_to_new_mut[mut.id] = new_mut_id
+            kept_mutations += 1
+    
+    tables.sort()
+    neutral_ts = tables.tree_sequence()
+    
+    print(f"Original sites: {ts.num_sites}", flush=True)
+    print(f"Original mutations: {ts.num_mutations}", flush=True)
+    print(f"Kept neutral sites: {kept_sites}", flush=True)
+    print(f"Kept neutral mutations: {kept_mutations}", flush=True)
+    print(f"Dropped non-neutral-only sites: {dropped_sites}", flush=True)
+    print(f"Dropped non-neutral mutations: {dropped_mutations}", flush=True)
+    
+    print(f"Writing {out_vcf}", flush=True)
+    
+    with open(out_vcf, "w") as f:
+        neutral_ts.write_vcf(
+            f,
+            contig_id="chr1",
+            allow_position_zero=True
+        )
+    
+    print("Done.", flush=True)
+    
+.. code-block:: bash
+
+    nano run_neutral_vcf_AT.sh
+    
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=neutralVCF9AT
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    
+    python3 trees_to_neutral_vcf.py ${SLURM_ARRAY_TASK_ID}
+
+.. code-block:: bash
+
+    sbatch run_neutral_vcf_AT.sh
+
+verificar
+
+.. code-block:: bash
+
+    ls msmc2_pipeline/neutral_vcf_AT/*_neutral_m1_m6_AT.vcf | wc -l
+    grep -i "error\|traceback\|failed" msmc2_pipeline/logs/neutralVCF9AT_*.err | head
+
+Máscara callable
+
+.. code-block:: bash
+
+    cat > msmc2_pipeline/masks/chr1.mask.bed << 'EOF'
+    chr1	0	50000000
+    EOF
+    
+    bgzip -c msmc2_pipeline/masks/chr1.mask.bed > msmc2_pipeline/masks/chr1.mask.bed.gz
+    tabix -f -p bed msmc2_pipeline/masks/chr1.mask.bed.gz
+    
+    zcat msmc2_pipeline/masks/chr1.mask.bed.gz
+
+.. code-block:: bash
+
+    nano make_p2_individual_vcfs_4inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=p2indVCF9
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_VCF="msmc2_pipeline/neutral_vcf_AT/entendiendo9_rep${REP}_neutral_m1_m6_AT.vcf"
+    OUT_DIR="msmc2_pipeline/individual_vcfs_p2_4inds"
+    mkdir -p "${OUT_DIR}"
+    
+    for i in 0 1 2 3
+    do
+        S="tsk_${i}"
+    
+        bcftools view \
+        -s ${S} \
+        -Oz \
+        -o "${OUT_DIR}/rep${REP}_p2_${S}.vcf.gz" \
+        "${IN_VCF}"
+    
+        tabix -f -p vcf "${OUT_DIR}/rep${REP}_p2_${S}.vcf.gz"
+    done
+
+.. code-block:: bash
+
+    sbatch make_p2_individual_vcfs_4inds.sh
+
+.. code-block:: bash
+
+    ls msmc2_pipeline/individual_vcfs_p2_4inds/*.vcf.gz | wc -l
+    grep -i "error\|traceback\|failed" msmc2_pipeline/logs/p2indVCF9_*.err | head
+
+Debe dar 200 porque son 50 réplicas × 4 individuos.
+
+.. code-block:: bash
+
+    nano make_multihetsep_p2_4inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=multihetP2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    VCF_DIR="msmc2_pipeline/individual_vcfs_p2_4inds"
+    OUT_DIR="msmc2_pipeline/multihetsep_p2_4inds"
+    mkdir -p "${OUT_DIR}"
+    
+    python msmc-tools-master/generate_multihetsep.py \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    ${VCF_DIR}/rep${REP}_p2_tsk_0.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p2_tsk_1.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p2_tsk_2.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p2_tsk_3.vcf.gz \
+    > ${OUT_DIR}/rep${REP}_p2_4inds_AT.multihetsep.txt
+
+.. code-block:: bash    
+
+    sbatch make_multihetsep_p2_4inds.sh
+
+verificar:
+
+    ls msmc2_pipeline/multihetsep_p2_4inds/*.multihetsep.txt | wc -l
+    grep -i "error\|traceback\|failed" msmc2_pipeline/logs/multihetP2_*.err | head
+
+Debe dar 50.
+Verifica una réplica:
+
+.. code-block:: bash  
+
+    awk '{print length($4)}' msmc2_pipeline/multihetsep_p2_4inds/rep1_p2_4inds_AT.multihetsep.txt | sort | uniq -c
+
+Debe dar longitud 8. Si da 2, está mal.
+
+.. code-block:: bash  
+
+    nano run_msmc2_p2_4inds.sh
+
+.. code-block:: bash  
+
+    #!/bin/bash
+    #SBATCH --job-name=msmcP2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=4
+    #SBATCH --array=1-50%5
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    export PATH=/lustre/work/mhoyosro/software/msmc2-2.1.4/build/release:${PATH}
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_FILE="msmc2_pipeline/multihetsep_p2_4inds/rep${REP}_p2_4inds_AT.multihetsep.txt"
+    OUT_DIR="msmc2_pipeline/msmc2_p2_4inds_8haps"
+    mkdir -p "${OUT_DIR}"
+    
+    msmc2 \
+    -t 4 \
+    -p 1*2+25*1+1*2+1*3 \
+    -o "${OUT_DIR}/rep${REP}_p2_4inds_AT_8haps" \
+    "${IN_FILE}"
+
+.. code-block:: bash  
+
+    sbatch run_msmc2_p2_4inds.sh
