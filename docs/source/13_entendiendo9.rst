@@ -3305,7 +3305,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     import tskit
     
     TREE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/trees")
-    OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/msmc2_pipeline/neutral_vcf")
+    OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/msmc2_pipeline/neutral_vcf_AT")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     
     NEUTRAL_TYPES = {1, 6}
@@ -3326,14 +3326,14 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     tree_file = tree_files[idx]
     rep = int(re.search(r"rep(\d+)", tree_file.name).group(1))
     
-    out_vcf = OUT_DIR / f"entendiendo9_rep{rep}_neutral_m1_m6.vcf"
+    out_vcf = OUT_DIR / f"entendiendo9_rep{rep}_neutral_m1_m6_AT.vcf"
     
     print(f"Loading {tree_file}", flush=True)
     ts = tskit.load(tree_file)
     
     tables = ts.dump_tables()
     
-    # Keep all non-site/mutation tables, but rebuild sites and mutations
+    # Rebuild only sites and mutations.
     tables.sites.clear()
     tables.mutations.clear()
     
@@ -3364,9 +3364,10 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             dropped_sites += 1
             continue
     
+        # Force valid SNP alleles for MSMC-tools.
         new_site_id = tables.sites.add_row(
             position=site.position,
-            ancestral_state=site.ancestral_state,
+            ancestral_state="A",
             metadata=site.metadata
         )
     
@@ -3383,10 +3384,11 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             else:
                 new_parent = tskit.NULL
     
+            # Force derived allele to T.
             new_mut_id = tables.mutations.add_row(
                 site=new_site_id,
                 node=mut.node,
-                derived_state=mut.derived_state,
+                derived_state="T",
                 parent=new_parent,
                 metadata=mut.metadata,
                 time=mut.time
