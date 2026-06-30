@@ -2634,7 +2634,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 
 
-7) Calcular las frecuencias altas y dibujar
+8) Calcular las frecuencias altas y dibujar
 -------------------------------------------
 
 .. code-block:: bash
@@ -3274,3 +3274,264 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         print(f"Saved {pop}")
     
     print("Done.")
+
+
+
+
+
+
+
+
+8) Calcular el MSMC2 de la simulación
+-------------------------------------------
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
+    
+    mkdir -p msmc2_pipeline/vcf
+    mkdir -p msmc2_pipeline/logs
+    nano trees_to_vcf.py
+
+.. code-block:: bash
+
+    nano trees_to_neutral_vcf.py
+
+.. code-block:: bash
+
+    from pathlib import Path
+    import re
+    import sys
+    import tskit
+    
+    TREE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/trees")
+    OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output/msmc2_pipeline/neutral_vcf")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    NEUTRAL_TYPES = {1, 6}
+    
+    tree_files = sorted(
+        TREE_DIR.glob("entendiendo9_rep*_sampled.trees"),
+        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+    )
+    
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python3 trees_to_neutral_vcf.py <array_index>")
+    
+    idx = int(sys.argv[1]) - 1
+    
+    if idx < 0 or idx >= len(tree_files):
+        raise SystemExit(f"Index {idx + 1} out of range. Found {len(tree_files)} tree files.")
+    
+    tree_file = tree_files[idx]
+    rep = int(re.search(r"rep(\d+)", tree_file.name).group(1))
+    
+    out_vcf = OUT_DIR / f"entendiendo9_rep{rep}_neutral_m1_m6.vcf"
+    
+    print(f"Loading {tree_file}", flush=True)
+    ts = tskit.load(tree_file)
+    
+    tables = ts.dump_tables()
+    
+    # Keep all non-site/mutation tables, but rebuild sites and mutations
+    tables.sites.clear()
+    tables.mutations.clear()
+    
+    kept_sites = 0
+    kept_mutations = 0
+    dropped_sites = 0
+    dropped_mutations = 0
+    
+    for site in ts.sites():
+    
+        neutral_muts = []
+    
+        for mut in site.mutations:
+    
+            is_neutral = False
+    
+            for item in mut.metadata.get("mutation_list", []):
+                if item.get("mutation_type") in NEUTRAL_TYPES:
+                    is_neutral = True
+                    break
+    
+            if is_neutral:
+                neutral_muts.append(mut)
+            else:
+                dropped_mutations += 1
+    
+        if len(neutral_muts) == 0:
+            dropped_sites += 1
+            continue
+    
+        new_site_id = tables.sites.add_row(
+            position=site.position,
+            ancestral_state=site.ancestral_state,
+            metadata=site.metadata
+        )
+    
+        kept_sites += 1
+    
+        old_mut_to_new_mut = {}
+    
+        for mut in neutral_muts:
+    
+            if mut.parent == tskit.NULL:
+                new_parent = tskit.NULL
+            elif mut.parent in old_mut_to_new_mut:
+                new_parent = old_mut_to_new_mut[mut.parent]
+            else:
+                new_parent = tskit.NULL
+    
+            new_mut_id = tables.mutations.add_row(
+                site=new_site_id,
+                node=mut.node,
+                derived_state=mut.derived_state,
+                parent=new_parent,
+                metadata=mut.metadata,
+                time=mut.time
+            )
+    
+            old_mut_to_new_mut[mut.id] = new_mut_id
+            kept_mutations += 1
+    
+    tables.sort()
+    neutral_ts = tables.tree_sequence()
+    
+    print(f"Original sites: {ts.num_sites}", flush=True)
+    print(f"Original mutations: {ts.num_mutations}", flush=True)
+    print(f"Kept neutral sites: {kept_sites}", flush=True)
+    print(f"Kept neutral mutations: {kept_mutations}", flush=True)
+    print(f"Dropped non-neutral-only sites: {dropped_sites}", flush=True)
+    print(f"Dropped non-neutral mutations: {dropped_mutations}", flush=True)
+    
+    print(neutral_ts, flush=True)
+    
+    print(f"Writing {out_vcf}", flush=True)
+    
+    with open(out_vcf, "w") as f:
+        neutral_ts.write_vcf(
+            f,
+            contig_id="chr1",
+            allow_position_zero=True
+        )
+    
+    print("Done.", flush=True)
+
+.. code-block:: bash
+
+    nano run_neutral_vcf.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=neutralVCF9
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    
+    python3 trees_to_neutral_vcf.py ${SLURM_ARRAY_TASK_ID}
+
+.. code-block:: bash
+
+    sbatch run_neutral_vcf.sh
+
+Ahora hacemos VCFs reducidos por población, 4 individuos por población!!!!!!!
+
+
+.. code-block:: bash
+
+    nano subset_neutral_vcfs.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=subVCF9
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    IN_DIR="msmc2_pipeline/neutral_vcf"
+    OUT_DIR="msmc2_pipeline/subset_vcf"
+    mkdir -p "${OUT_DIR}"
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_VCF="${IN_DIR}/entendiendo9_rep${REP}_neutral_m1_m6.vcf"
+    
+    bcftools view \
+    -s tsk_0,tsk_1,tsk_2,tsk_3 \
+    -Oz \
+    -o "${OUT_DIR}/rep${REP}_p2_4inds_neutral.vcf.gz" \
+    "${IN_VCF}"
+    
+    tabix -f -p vcf "${OUT_DIR}/rep${REP}_p2_4inds_neutral.vcf.gz"
+    
+    bcftools view \
+    -s tsk_150,tsk_151,tsk_152,tsk_153 \
+    -Oz \
+    -o "${OUT_DIR}/rep${REP}_p3_4inds_neutral.vcf.gz" \
+    "${IN_VCF}"
+    
+    tabix -f -p vcf "${OUT_DIR}/rep${REP}_p3_4inds_neutral.vcf.gz"
+    
+    bcftools view \
+    -s tsk_335,tsk_336,tsk_337,tsk_338 \
+    -Oz \
+    -o "${OUT_DIR}/rep${REP}_p4_4inds_neutral.vcf.gz" \
+    "${IN_VCF}"
+    
+    tabix -f -p vcf "${OUT_DIR}/rep${REP}_p4_4inds_neutral.vcf.gz"
+
+.. code-block:: bash
+
+    sbatch subset_neutral_vcfs.sh
+
+
+crear los archivos mask para MSMC2. Como el cromosoma simulado completo es callable, usamos una máscara simple de todo el cromosoma
+
+.. code-block:: bash
+
+    mkdir -p msmc2_pipeline/masks
+    
+    cat > msmc2_pipeline/masks/chr1.mask.bed.gz.tmp << 'EOF'
+    chr1	0	50000000
+    EOF
+    
+    bgzip -c msmc2_pipeline/masks/chr1.mask.bed.gz.tmp > msmc2_pipeline/masks/chr1.mask.bed.gz
+    tabix -p bed msmc2_pipeline/masks/chr1.mask.bed.gz
+    
+    rm msmc2_pipeline/masks/chr1.mask.bed.gz.tmp
+
+
+generate_multihetsep.py:
+
+.. code-block:: bash
+
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
+    
+    mkdir -p msmc2_pipeline/multihetsep
+    
+    python msmc-tools-master/generate_multihetsep.py \
+    --mask msmc2_pipeline/masks/chr1.mask.bed.gz \
+    msmc2_pipeline/subset_vcf/rep1_p2_4inds_neutral.vcf.gz \
+    > msmc2_pipeline/multihetsep/rep1_p2_4inds.multihetsep.txt
