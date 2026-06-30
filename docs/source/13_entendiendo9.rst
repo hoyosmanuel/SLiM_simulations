@@ -2645,6 +2645,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
     # ===============================================================================
     # MAKE TRANSPARENT PLOTS ONLY - entendiendo9
+    # Separate TE panels with same Y scale + min-max whisker band
     # ===============================================================================
     
     import pandas as pd
@@ -2661,12 +2662,11 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     # ===============================================================================
     
     BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output")
-    
     MERGED_DIR = BASE_DIR / "merged_with_highfreq_TE_counts"
     
     PLOT_DIR = (
         MERGED_DIR /
-        "combined_panels_highfreq_TEs_transparent_v2"
+        "combined_panels_highfreq_TEs_separate_TE_panels"
     )
     
     PLOT_DIR.mkdir(parents=True, exist_ok=True)
@@ -2679,8 +2679,10 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
     NE_TYPE = "Ne_BOTH"
     
-    BIN_SIZE = 100          # cambia esto si quieres bins más pequeños o más grandes
+    BIN_SIZE = 50
     SPLIT_GENERATION = 1046
+    
+    USE_LOG_TE = True
     
     TE_ORDER = ["DNA", "RNA", "LTR", "SINE"]
     
@@ -2697,10 +2699,6 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         "0p8_0p9",
         "0p7_0p8"
     ]
-    
-    # ===============================================================================
-    # TRANSPARENT BACKGROUND SETTINGS
-    # ===============================================================================
     
     plt.rcParams["savefig.transparent"] = True
     plt.rcParams["figure.facecolor"] = "none"
@@ -2721,16 +2719,15 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     # ===============================================================================
     
     def get_te_cols(pop):
-        cols = []
-        for prefix in freq_prefixes:
-            for te_class in TE_ORDER:
-                cols.append(f"{prefix}_{te_class}_TEs_{pop}")
-        return cols
+        return [
+            f"{prefix}_{te_class}_TEs_{pop}"
+            for prefix in freq_prefixes
+            for te_class in TE_ORDER
+        ]
     
     
     def make_split_aligned_edges(max_generation):
         left_edges = np.arange(SPLIT_GENERATION, 0, -BIN_SIZE)[::-1]
-    
         right_edges = np.arange(
             SPLIT_GENERATION,
             max_generation + BIN_SIZE + 1,
@@ -2749,7 +2746,6 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
     
     def bin_dataframe_normal(df, census_col, ne_col, ratio_col):
-    
         df = df.copy()
     
         df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
@@ -2758,7 +2754,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         df["Generation_bin"] = ((df["Generation"] - 1) // BIN_SIZE + 1) * BIN_SIZE
     
-        binned = (
+        return (
             df.groupby("Generation_bin")
             .agg({
                 census_col: "mean",
@@ -2770,11 +2766,8 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             .sort_values("Generation")
         )
     
-        return binned
-    
     
     def bin_dataframe_TE_split_aligned(df, te_cols, bin_edges):
-    
         df = df.copy()
     
         df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
@@ -2793,23 +2786,23 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         )
     
         df = df.dropna(subset=["Generation_bin"])
-        df["Generation_bin"] = df["Generation_bin"].astype(int)
-    
-        agg_dict = {c: "sum" for c in te_cols}
+        df["Generation_bin"] = df["Generation_bin"].astype(float)
     
         binned = (
             df.groupby("Generation_bin", observed=True)
-            .agg(agg_dict)
+            .agg({c: "sum" for c in te_cols})
             .reset_index()
             .rename(columns={"Generation_bin": "Generation"})
             .sort_values("Generation")
         )
     
+        # Center bins
+        binned["Generation"] = binned["Generation"] + (BIN_SIZE / 2)
+    
         return binned
     
     
     def sum_te_class(binned_te, pop, te_class):
-    
         cols = [
             f"{prefix}_{te_class}_TEs_{pop}"
             for prefix in freq_prefixes
@@ -2820,6 +2813,12 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             return pd.Series(0, index=binned_te.index)
     
         return binned_te[cols].fillna(0).sum(axis=1)
+    
+    
+    def transform_te(y):
+        if USE_LOG_TE:
+            return np.log10(y + 1)
+        return y
     
     
     # ===============================================================================
@@ -2836,7 +2835,6 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     if len(plot_files) == 0:
         raise FileNotFoundError(f"No merged files found in {MERGED_DIR}")
     
-    
     # ===============================================================================
     # GLOBAL BIN EDGES
     # ===============================================================================
@@ -2852,7 +2850,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
     print(f"BIN_SIZE = {BIN_SIZE}")
     print(f"SPLIT_GENERATION = {SPLIT_GENERATION}")
-    
+    print(f"USE_LOG_TE = {USE_LOG_TE}")
     
     # ===============================================================================
     # GLOBAL Y LIMITS
@@ -2909,13 +2907,12 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
                 bin_edges
             ).set_index("Generation")
     
-            te_total = sum(
-                sum_te_class(binned_te, pop, te_class)
-                for te_class in TE_ORDER
-            )
+            for te_class in TE_ORDER:
+                vals = sum_te_class(binned_te, pop, te_class)
+                vals = transform_te(vals.values)
     
-            if len(te_total) > 0:
-                GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX, te_total.max())
+                if len(vals) > 0:
+                    GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX, np.nanmax(vals))
     
     GLOBAL_CENSUS_YMAX *= 1.05
     GLOBAL_NE_YMAX *= 1.05
@@ -2926,7 +2923,6 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
     print(f"GLOBAL_TE_YMAX = {GLOBAL_TE_YMAX}")
     print(f"GLOBAL_RATIO_YMAX = {GLOBAL_RATIO_YMAX}")
-    
     
     # ===============================================================================
     # PLOT ONE FIGURE PER POPULATION
@@ -2941,20 +2937,31 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         ratio_col = f"Gyllenhaal_ratio_{pop}"
         te_cols = get_te_cols(pop)
     
-        fig, (ax0, ax1, ax2, ax3) = plt.subplots(
-            4,
+        fig, axes = plt.subplots(
+            7,
             1,
-            figsize=(18, 14),
+            figsize=(18, 20),
             sharex=True,
             constrained_layout=True,
             facecolor="none"
         )
+    
+        ax0 = axes[0]
+        ax1 = axes[1]
+        te_axes = {
+            "DNA": axes[2],
+            "RNA": axes[3],
+            "LTR": axes[4],
+            "SINE": axes[5],
+        }
+        ax6 = axes[6]
     
         fig.patch.set_alpha(0)
     
         all_census = []
         all_ne = []
         all_ratio = []
+    
         all_te_by_rep = []
     
         for f in plot_files:
@@ -2969,7 +2976,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             df = pd.read_csv(f, sep="\t", usecols=usecols)
     
             # -----------------------------------------------------------------------
-            # Normal binning for census, Ne, and ratio
+            # Census, Ne, ratio
             # -----------------------------------------------------------------------
     
             binned_normal = bin_dataframe_normal(
@@ -2983,37 +2990,12 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             ne_vals = binned_normal[ne_col].replace(0, np.nan)
             ratio_vals = binned_normal[ratio_col].replace(0, np.nan)
     
-            # 50 trajectories in gray
-            ax0.plot(
-                binned_normal.index,
-                census_vals,
-                color="0.65",
-                alpha=0.25,
-                linewidth=0.6
-            )
-    
-            ax1.plot(
-                binned_normal.index,
-                ne_vals,
-                color="0.65",
-                alpha=0.25,
-                linewidth=0.6
-            )
-    
-            ax3.plot(
-                binned_normal.index,
-                ratio_vals,
-                color="0.65",
-                alpha=0.25,
-                linewidth=0.6
-            )
-    
             all_census.append(census_vals)
             all_ne.append(ne_vals)
             all_ratio.append(ratio_vals)
     
             # -----------------------------------------------------------------------
-            # TE binning
+            # TE panels
             # -----------------------------------------------------------------------
     
             binned_te = bin_dataframe_TE_split_aligned(
@@ -3029,94 +3011,114 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
             all_te_by_rep.append(te_df)
     
-            # -----------------------------------------------------------------------
-            # Gray stacked bars for this replicate
-            # -----------------------------------------------------------------------
-    
-            te_df_nonzero = te_df[(te_df[TE_ORDER].sum(axis=1) > 0)].copy()
-    
-            if len(te_df_nonzero) > 0:
-    
-                x_rep = te_df_nonzero.index
-                bottom_rep = np.zeros(len(te_df_nonzero))
-    
-                for te_class in TE_ORDER:
-    
-                    ax2.bar(
-                        x_rep,
-                        te_df_nonzero[te_class],
-                        bottom=bottom_rep,
-                        width=BIN_SIZE,
-                        align="edge",
-                        color="0.55",
-                        alpha=0.06,
-                        linewidth=0
-                    )
-    
-                    bottom_rep = bottom_rep + te_df_nonzero[te_class].values
-    
         # ===========================================================================
-        # Mean lines
+        # Census, Ne, ratio means and min-max bands
         # ===========================================================================
     
-        mean_census = pd.concat(
-            all_census,
-            axis=1
-        ).mean(axis=1, skipna=True).sort_index()
+        census_mat = pd.concat(all_census, axis=1).sort_index()
+        ne_mat = pd.concat(all_ne, axis=1).sort_index()
+        ratio_mat = pd.concat(all_ratio, axis=1).sort_index()
     
-        mean_ne = pd.concat(
-            all_ne,
-            axis=1
-        ).mean(axis=1, skipna=True).sort_index()
+        mean_census = census_mat.mean(axis=1, skipna=True)
+        min_census = census_mat.min(axis=1, skipna=True)
+        max_census = census_mat.max(axis=1, skipna=True)
     
-        mean_ratio = pd.concat(
-            all_ratio,
-            axis=1
-        ).mean(axis=1, skipna=True).sort_index()
+        mean_ne = ne_mat.mean(axis=1, skipna=True)
+        min_ne = ne_mat.min(axis=1, skipna=True)
+        max_ne = ne_mat.max(axis=1, skipna=True)
     
+        mean_ratio = ratio_mat.mean(axis=1, skipna=True)
+        min_ratio = ratio_mat.min(axis=1, skipna=True)
+        max_ratio = ratio_mat.max(axis=1, skipna=True)
+    
+        ax0.fill_between(
+            mean_census.index,
+            min_census,
+            max_census,
+            color="0.75",
+            alpha=0.35,
+            linewidth=0
+        )
         ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
+    
+        ax1.fill_between(
+            mean_ne.index,
+            min_ne,
+            max_ne,
+            color="0.75",
+            alpha=0.35,
+            linewidth=0
+        )
         ax1.plot(mean_ne.index, mean_ne, color="black", linewidth=2)
-        ax3.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
+    
+        ax6.fill_between(
+            mean_ratio.index,
+            min_ratio,
+            max_ratio,
+            color="0.75",
+            alpha=0.35,
+            linewidth=0
+        )
+        ax6.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
     
         # ===========================================================================
-        # Mean stacked TE bars in colors
+        # TE panels: mean bars + min-max whiskers
         # ===========================================================================
     
-        te_mean = pd.concat(
+        te_stack = pd.concat(
             all_te_by_rep,
             keys=range(len(all_te_by_rep)),
             names=["replicate", "Generation"]
         )
     
-        te_mean = te_mean.groupby("Generation").mean().sort_index()
-        te_mean = te_mean[(te_mean[TE_ORDER].sum(axis=1) > 0)].copy()
+        for te_class in TE_ORDER:
     
-        if len(te_mean) > 0:
+            ax = te_axes[te_class]
     
-            x = te_mean.index
-            bottom = np.zeros(len(te_mean))
+            te_wide = (
+                te_stack[te_class]
+                .unstack(level="replicate")
+                .sort_index()
+            )
     
-            for te_class in TE_ORDER:
+            te_mean = te_wide.mean(axis=1, skipna=True)
+            te_min = te_wide.min(axis=1, skipna=True)
+            te_max = te_wide.max(axis=1, skipna=True)
     
-                ax2.bar(
-                    x,
-                    te_mean[te_class],
-                    bottom=bottom,
-                    width=BIN_SIZE,
-                    align="edge",
-                    color=TE_COLORS[te_class],
-                    alpha=0.95,
-                    linewidth=0.15,
-                    edgecolor="black"
-                )
+            te_mean_plot = transform_te(te_mean.values)
+            te_min_plot = transform_te(te_min.values)
+            te_max_plot = transform_te(te_max.values)
     
-                bottom = bottom + te_mean[te_class].values
+            x = te_mean.index.values
+    
+            # Min-max band
+            ax.fill_between(
+                x,
+                te_min_plot,
+                te_max_plot,
+                color=TE_COLORS[te_class],
+                alpha=0.20,
+                linewidth=0
+            )
+    
+            # Mean histogram
+            ax.bar(
+                x,
+                te_mean_plot,
+                width=BIN_SIZE * 0.85,
+                align="center",
+                color=TE_COLORS[te_class],
+                alpha=0.95,
+                linewidth=0.15,
+                edgecolor="black"
+            )
     
         # ===========================================================================
-        # Split line
+        # Split line, labels, scales
         # ===========================================================================
     
-        for ax in (ax0, ax1, ax2, ax3):
+        for ax in axes:
+    
             ax.axvline(
                 SPLIT_GENERATION,
                 color="black",
@@ -3125,36 +3127,9 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
                 alpha=0.8
             )
     
-        # ===========================================================================
-        # Labels
-        # ===========================================================================
-    
-        ax0.set_ylabel("Census")
-        ax1.set_ylabel(r"$N_e$")
-        ax2.set_ylabel(f"Mean high-frequency TE events\nper {BIN_SIZE} generations")
-        ax3.set_ylabel("Gyllenhaal ratio")
-        ax3.set_xlabel("Generation")
-    
-        ax0.set_title(
-            f"{pop}: Census, {NE_TYPE}, high-frequency TE events, and Gyllenhaal ratio "
-            f"({BIN_SIZE}-generation bins)"
-        )
-    
-        # ===========================================================================
-        # Scales
-        # ===========================================================================
-    
-        ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
-        ax1.set_ylim(0, GLOBAL_NE_YMAX)
-        ax2.set_ylim(0, GLOBAL_TE_YMAX)
-        ax3.set_ylim(0, GLOBAL_RATIO_YMAX)
-    
-        for ax in (ax0, ax1, ax2, ax3):
-    
             ax.set_facecolor("none")
             ax.patch.set_alpha(0)
     
-            # eje X invertido: pasado a la izquierda, presente a la derecha
             ax.set_xlim(GLOBAL_XMAX, 0)
     
             ax.spines["top"].set_visible(False)
@@ -3167,9 +3142,34 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
                 alpha=0.5
             )
     
-        ax0.tick_params(axis="x", labelbottom=False)
-        ax1.tick_params(axis="x", labelbottom=False)
-        ax2.tick_params(axis="x", labelbottom=False)
+        ax0.set_ylabel("Census")
+        ax1.set_ylabel(r"$N_e$")
+    
+        for te_class in TE_ORDER:
+            te_axes[te_class].set_ylabel(te_class)
+    
+        if USE_LOG_TE:
+            axes[4].set_ylabel("LTR\nlog10(events + 1)")
+        else:
+            axes[4].set_ylabel("LTR\nevents")
+    
+        ax6.set_ylabel("Gyllenhaal ratio")
+        ax6.set_xlabel("Generation")
+    
+        ax0.set_title(
+            f"{pop}: Census, {NE_TYPE}, TE-class high-frequency events, and Gyllenhaal ratio "
+            f"({BIN_SIZE}-generation bins; same TE Y-scale)"
+        )
+    
+        ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
+        ax1.set_ylim(0, GLOBAL_NE_YMAX)
+        ax6.set_ylim(0, GLOBAL_RATIO_YMAX)
+    
+        for te_class in TE_ORDER:
+            te_axes[te_class].set_ylim(0, GLOBAL_TE_YMAX)
+    
+        for ax in axes[:-1]:
+            ax.tick_params(axis="x", labelbottom=False)
     
         # ===========================================================================
         # Legends
@@ -3177,21 +3177,8 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         ax0.legend(
             handles=[
-                Line2D(
-                    [0],
-                    [0],
-                    color="0.65",
-                    lw=1,
-                    alpha=0.8,
-                    label="Replicates"
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    color="black",
-                    lw=2,
-                    label=f"Mean Census {pop}"
-                )
+                Patch(facecolor="0.75", alpha=0.35, label="Min-max range"),
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")
             ],
             frameon=False,
             loc="upper left",
@@ -3200,86 +3187,67 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         ax1.legend(
             handles=[
-                Line2D(
-                    [0],
-                    [0],
-                    color="0.65",
-                    lw=1,
-                    alpha=0.8,
-                    label="Replicates"
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    color="black",
-                    lw=2,
-                    label=f"Mean {NE_TYPE} {pop}"
-                )
+                Patch(facecolor="0.75", alpha=0.35, label="Min-max range"),
+                Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")
             ],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
         )
     
-        ax2.legend(
+        for te_class in TE_ORDER:
+            te_axes[te_class].legend(
+                handles=[
+                    Patch(
+                        facecolor=TE_COLORS[te_class],
+                        alpha=0.20,
+                        label="Min-max range"
+                    ),
+                    Patch(
+                        facecolor=TE_COLORS[te_class],
+                        alpha=0.95,
+                        label=f"Mean {te_class}"
+                    )
+                ],
+                frameon=False,
+                loc="upper left",
+                bbox_to_anchor=(1.01, 1.0)
+            )
+    
+        ax6.legend(
             handles=[
-                Patch(facecolor="0.55", alpha=0.25, label="Replicate TE bars"),
-                Patch(facecolor=TE_COLORS["DNA"], label="DNA"),
-                Patch(facecolor=TE_COLORS["RNA"], label="RNA"),
-                Patch(facecolor=TE_COLORS["LTR"], label="LTR"),
-                Patch(facecolor=TE_COLORS["SINE"], label="SINE"),
+                Patch(facecolor="0.75", alpha=0.35, label="Min-max range"),
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")
             ],
             frameon=False,
             loc="upper left",
             bbox_to_anchor=(1.01, 1.0)
         )
     
-        ax3.legend(
-            handles=[
-                Line2D(
-                    [0],
-                    [0],
-                    color="0.65",
-                    lw=1,
-                    alpha=0.8,
-                    label="Replicates"
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    color="black",
-                    lw=2,
-                    label=f"Mean Gyllenhaal {pop}"
-                )
-            ],
-            frameon=False,
-            loc="upper left",
-            bbox_to_anchor=(1.01, 1.0)
-        )
-    
-        # Extra transparency safety
         fig.patch.set_alpha(0)
     
-        for ax in (ax0, ax1, ax2, ax3):
+        for ax in axes:
             ax.patch.set_alpha(0)
     
         # ===========================================================================
         # Save
         # ===========================================================================
     
+        suffix = "LOG" if USE_LOG_TE else "linear"
+    
         png_file = (
             PLOT_DIR /
-            f"{pop}_combined_panels_highfreq_TEs_binned{BIN_SIZE}_transparent_v2.png"
+            f"{pop}_separate_TE_panels_binned{BIN_SIZE}_{suffix}_transparent.png"
         )
     
         svg_file = (
             PLOT_DIR /
-            f"{pop}_combined_panels_highfreq_TEs_binned{BIN_SIZE}_transparent_v2.svg"
+            f"{pop}_separate_TE_panels_binned{BIN_SIZE}_{suffix}_transparent.svg"
         )
     
         pdf_file = (
             PLOT_DIR /
-            f"{pop}_combined_panels_highfreq_TEs_binned{BIN_SIZE}_transparent_v2.pdf"
+            f"{pop}_separate_TE_panels_binned{BIN_SIZE}_{suffix}_transparent.pdf"
         )
     
         plt.savefig(
