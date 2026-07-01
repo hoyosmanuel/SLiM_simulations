@@ -4384,3 +4384,337 @@ verificar:
     ls msmc2_pipeline/msmc2_p2_3inds_6haps/*.final.txt | wc -l
     ls msmc2_pipeline/msmc2_p3_3inds_6haps/*.final.txt | wc -l
     ls msmc2_pipeline/msmc2_p4_3inds_6haps/*.final.txt | wc -l
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+10) Calcular el MSMC2 40 HAPLOTIPOS
+-----------------------------------
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
+
+    mkdir -p msmc2_pipeline/logs
+    mkdir -p msmc2_pipeline/neutral_vcf_AT
+    mkdir -p msmc2_pipeline/masks
+
+    mkdir -p msmc2_pipeline/individual_vcfs_p2_20inds
+    mkdir -p msmc2_pipeline/individual_vcfs_p3_20inds
+    mkdir -p msmc2_pipeline/individual_vcfs_p4_20inds
+
+    mkdir -p msmc2_pipeline/multihetsep_p2_20inds
+    mkdir -p msmc2_pipeline/multihetsep_p3_20inds
+    mkdir -p msmc2_pipeline/multihetsep_p4_20inds
+
+    mkdir -p msmc2_pipeline/msmc2_p2_20inds_40haps
+    mkdir -p msmc2_pipeline/msmc2_p3_20inds_40haps
+    mkdir -p msmc2_pipeline/msmc2_p4_20inds_40haps
+
+
+VCF
+---
+
+.. code-block:: bash
+
+    nano make_individual_vcfs_20inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=indVCF20
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%5
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+
+    REP=${SLURM_ARRAY_TASK_ID}
+    IN_VCF="msmc2_pipeline/neutral_vcf_AT/entendiendo9_rep${REP}_neutral_m1_m6_AT.vcf"
+
+    # p2: tsk_0 to tsk_19
+    OUT_DIR="msmc2_pipeline/individual_vcfs_p2_20inds"
+    mkdir -p "${OUT_DIR}"
+
+    for i in $(seq 0 19)
+    do
+        S="tsk_${i}"
+        bcftools view -s ${S} -Oz -o "${OUT_DIR}/rep${REP}_p2_${S}.vcf.gz" "${IN_VCF}"
+        tabix -f -p vcf "${OUT_DIR}/rep${REP}_p2_${S}.vcf.gz"
+    done
+
+    # p3: tsk_150 to tsk_169
+    OUT_DIR="msmc2_pipeline/individual_vcfs_p3_20inds"
+    mkdir -p "${OUT_DIR}"
+
+    for i in $(seq 150 169)
+    do
+        S="tsk_${i}"
+        bcftools view -s ${S} -Oz -o "${OUT_DIR}/rep${REP}_p3_${S}.vcf.gz" "${IN_VCF}"
+        tabix -f -p vcf "${OUT_DIR}/rep${REP}_p3_${S}.vcf.gz"
+    done
+
+    # p4: tsk_335 to tsk_354
+    OUT_DIR="msmc2_pipeline/individual_vcfs_p4_20inds"
+    mkdir -p "${OUT_DIR}"
+
+    for i in $(seq 335 354)
+    do
+        S="tsk_${i}"
+        bcftools view -s ${S} -Oz -o "${OUT_DIR}/rep${REP}_p4_${S}.vcf.gz" "${IN_VCF}"
+        tabix -f -p vcf "${OUT_DIR}/rep${REP}_p4_${S}.vcf.gz"
+    done
+
+.. code-block:: bash
+
+    sbatch make_individual_vcfs_20inds.sh
+
+Verificar:
+
+.. code-block:: bash
+
+    ls msmc2_pipeline/individual_vcfs_p2_20inds/*.vcf.gz | wc -l
+    ls msmc2_pipeline/individual_vcfs_p3_20inds/*.vcf.gz | wc -l
+    ls msmc2_pipeline/individual_vcfs_p4_20inds/*.vcf.gz | wc -l
+
+Cada uno debe dar:
+
+.. code-block:: bash
+
+    1000
+
+porque son 50 réplicas × 20 individuos.
+
+
+MULTIHETSEP
+-----------
+
+.. code-block:: bash
+
+    nano make_multihetsep_20inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=multihet20
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%5
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+
+    REP=${SLURM_ARRAY_TASK_ID}
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+
+    # p2
+    CMD="python msmc-tools-master/generate_multihetsep.py"
+
+    for i in $(seq 1 20)
+    do
+        CMD="${CMD} --mask ${MASK}"
+    done
+
+    for i in $(seq 0 19)
+    do
+        CMD="${CMD} msmc2_pipeline/individual_vcfs_p2_20inds/rep${REP}_p2_tsk_${i}.vcf.gz"
+    done
+
+    eval ${CMD} > msmc2_pipeline/multihetsep_p2_20inds/rep${REP}_p2_20inds_AT.multihetsep.txt
+
+    # p3
+    CMD="python msmc-tools-master/generate_multihetsep.py"
+
+    for i in $(seq 1 20)
+    do
+        CMD="${CMD} --mask ${MASK}"
+    done
+
+    for i in $(seq 150 169)
+    do
+        CMD="${CMD} msmc2_pipeline/individual_vcfs_p3_20inds/rep${REP}_p3_tsk_${i}.vcf.gz"
+    done
+
+    eval ${CMD} > msmc2_pipeline/multihetsep_p3_20inds/rep${REP}_p3_20inds_AT.multihetsep.txt
+
+    # p4
+    CMD="python msmc-tools-master/generate_multihetsep.py"
+
+    for i in $(seq 1 20)
+    do
+        CMD="${CMD} --mask ${MASK}"
+    done
+
+    for i in $(seq 335 354)
+    do
+        CMD="${CMD} msmc2_pipeline/individual_vcfs_p4_20inds/rep${REP}_p4_tsk_${i}.vcf.gz"
+    done
+
+    eval ${CMD} > msmc2_pipeline/multihetsep_p4_20inds/rep${REP}_p4_20inds_AT.multihetsep.txt
+
+.. code-block:: bash
+
+    sbatch make_multihetsep_20inds.sh
+
+Verificar:
+
+.. code-block:: bash
+
+    ls msmc2_pipeline/multihetsep_p2_20inds/*.multihetsep.txt | wc -l
+    ls msmc2_pipeline/multihetsep_p3_20inds/*.multihetsep.txt | wc -l
+    ls msmc2_pipeline/multihetsep_p4_20inds/*.multihetsep.txt | wc -l
+
+Cada uno debe dar:
+
+.. code-block:: bash
+
+    50
+
+Verificar longitud de haplotipos:
+
+.. code-block:: bash
+
+    awk '{print length($4)}' msmc2_pipeline/multihetsep_p2_20inds/rep1_p2_20inds_AT.multihetsep.txt | sort | uniq -c
+    awk '{print length($4)}' msmc2_pipeline/multihetsep_p3_20inds/rep1_p3_20inds_AT.multihetsep.txt | sort | uniq -c
+    awk '{print length($4)}' msmc2_pipeline/multihetsep_p4_20inds/rep1_p4_20inds_AT.multihetsep.txt | sort | uniq -c
+
+Debe dar longitud:
+
+.. code-block:: bash
+
+    40
+
+
+MSMC2
+-----
+
+.. code-block:: bash
+
+    nano run_msmc2_20inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=msmc20
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=8
+    #SBATCH --array=1-50%1
+    #SBATCH --time=24:00:00
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+
+    export PATH=/lustre/work/mhoyosro/software/msmc2-2.1.4/build/release:${PATH}
+
+    REP=${SLURM_ARRAY_TASK_ID}
+
+    msmc2 \
+    -t 8 \
+    -p 1*2+25*1+1*2+1*3 \
+    -o msmc2_pipeline/msmc2_p2_20inds_40haps/rep${REP}_p2_20inds_AT_40haps \
+    msmc2_pipeline/multihetsep_p2_20inds/rep${REP}_p2_20inds_AT.multihetsep.txt
+
+    msmc2 \
+    -t 8 \
+    -p 1*2+25*1+1*2+1*3 \
+    -o msmc2_pipeline/msmc2_p3_20inds_40haps/rep${REP}_p3_20inds_AT_40haps \
+    msmc2_pipeline/multihetsep_p3_20inds/rep${REP}_p3_20inds_AT.multihetsep.txt
+
+    msmc2 \
+    -t 8 \
+    -p 1*2+25*1+1*2+1*3 \
+    -o msmc2_pipeline/msmc2_p4_20inds_40haps/rep${REP}_p4_20inds_AT_40haps \
+    msmc2_pipeline/multihetsep_p4_20inds/rep${REP}_p4_20inds_AT.multihetsep.txt
+
+.. code-block:: bash
+
+    sbatch run_msmc2_20inds.sh
+
+Verificar:
+
+.. code-block:: bash
+
+    ls msmc2_pipeline/msmc2_p2_20inds_40haps/*.final.txt | wc -l
+    ls msmc2_pipeline/msmc2_p3_20inds_40haps/*.final.txt | wc -l
+    ls msmc2_pipeline/msmc2_p4_20inds_40haps/*.final.txt | wc -l
+
+Cada uno debe dar:
+
+.. code-block:: bash
+
+    50
+
+
+Relanzar faltantes
+------------------
+
+Si falta alguna réplica:
+
+.. code-block:: bash
+
+    MISSING=$(comm -23 \
+    <(seq 1 50 | sort -n) \
+    <(ls msmc2_pipeline/msmc2_p2_20inds_40haps/*.final.txt \
+      | sed -E 's/.*rep([0-9]+)_p2.*/\1/' \
+      | sort -n) | paste -sd, -)
+
+    echo $MISSING
+
+    sbatch --array=$MISSING run_msmc2_20inds.sh
+
+Para p3:
+
+.. code-block:: bash
+
+    MISSING=$(comm -23 \
+    <(seq 1 50 | sort -n) \
+    <(ls msmc2_pipeline/msmc2_p3_20inds_40haps/*.final.txt \
+      | sed -E 's/.*rep([0-9]+)_p3.*/\1/' \
+      | sort -n) | paste -sd, -)
+
+    echo $MISSING
+
+    sbatch --array=$MISSING run_msmc2_20inds.sh
+
+Para p4:
+
+.. code-block:: bash
+
+    MISSING=$(comm -23 \
+    <(seq 1 50 | sort -n) \
+    <(ls msmc2_pipeline/msmc2_p4_20inds_40haps/*.final.txt \
+      | sed -E 's/.*rep([0-9]+)_p4.*/\1/' \
+      | sort -n) | paste -sd, -)
+
+    echo $MISSING
+
+    sbatch --array=$MISSING run_msmc2_20inds.sh
