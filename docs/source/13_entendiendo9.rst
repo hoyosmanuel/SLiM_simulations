@@ -3739,6 +3739,12 @@ Máscara callable
     
     zcat msmc2_pipeline/masks/chr1.mask.bed.gz
 
+
+VCFs
+----
+p2
+~~
+
 .. code-block:: bash
 
     nano make_p2_individual_vcfs_4inds.sh
@@ -3789,6 +3795,110 @@ Máscara callable
     grep -i "error\|traceback\|failed" msmc2_pipeline/logs/p2indVCF9_*.err | head
 
 Debe dar 200 porque son 50 réplicas × 4 individuos.
+
+p3
+~~
+
+.. code-block:: bash
+
+    nano make_p3_individual_vcfs_4inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=p3indVCF9
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_VCF="msmc2_pipeline/neutral_vcf_AT/entendiendo9_rep${REP}_neutral_m1_m6_AT.vcf"
+    OUT_DIR="msmc2_pipeline/individual_vcfs_p3_4inds"
+    mkdir -p "${OUT_DIR}"
+    
+    for i in 150 151 152 153
+    do
+        S="tsk_${i}"
+    
+        bcftools view \
+        -s ${S} \
+        -Oz \
+        -o "${OUT_DIR}/rep${REP}_p3_${S}.vcf.gz" \
+        "${IN_VCF}"
+    
+        tabix -f -p vcf "${OUT_DIR}/rep${REP}_p3_${S}.vcf.gz"
+    done
+
+.. code-block:: bash
+
+    sbatch make_p3_individual_vcfs_4inds.sh
+
+.. code-block:: bash
+
+p4
+~~
+
+    nano make_p4_individual_vcfs_4inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=p4indVCF9
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_VCF="msmc2_pipeline/neutral_vcf_AT/entendiendo9_rep${REP}_neutral_m1_m6_AT.vcf"
+    OUT_DIR="msmc2_pipeline/individual_vcfs_p4_4inds"
+    mkdir -p "${OUT_DIR}"
+    
+    for i in 335 336 337 338
+    do
+        S="tsk_${i}"
+    
+        bcftools view \
+        -s ${S} \
+        -Oz \
+        -o "${OUT_DIR}/rep${REP}_p4_${S}.vcf.gz" \
+        "${IN_VCF}"
+    
+        tabix -f -p vcf "${OUT_DIR}/rep${REP}_p4_${S}.vcf.gz"
+    done
+
+.. code-block:: bash
+
+    sbatch make_p4_individual_vcfs_4inds.sh
+
+
+
+
+
+MULTIHETSEP
+----------
+p2
+~~
+
 
 .. code-block:: bash
 
@@ -3847,6 +3957,104 @@ Verifica una réplica:
 
 Debe dar longitud 8. Si da 2, está mal.
 
+p3
+~~
+
+.. code-block:: bash
+
+    nano make_multihetsep_p3_4inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=multihetP3
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    VCF_DIR="msmc2_pipeline/individual_vcfs_p3_4inds"
+    OUT_DIR="msmc2_pipeline/multihetsep_p3_4inds"
+    mkdir -p "${OUT_DIR}"
+    
+    python msmc-tools-master/generate_multihetsep.py \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    ${VCF_DIR}/rep${REP}_p3_tsk_150.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p3_tsk_151.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p3_tsk_152.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p3_tsk_153.vcf.gz \
+    > ${OUT_DIR}/rep${REP}_p3_4inds_AT.multihetsep.txt
+
+
+p4
+~~
+.. code-block:: bash
+
+    nano make_multihetsep_p4_4inds.sh
+    
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=multihetP4
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    VCF_DIR="msmc2_pipeline/individual_vcfs_p4_4inds"
+    OUT_DIR="msmc2_pipeline/multihetsep_p4_4inds"
+    mkdir -p "${OUT_DIR}"
+    
+    python msmc-tools-master/generate_multihetsep.py \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    --mask ${MASK} \
+    ${VCF_DIR}/rep${REP}_p4_tsk_335.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p4_tsk_336.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p4_tsk_337.vcf.gz \
+    ${VCF_DIR}/rep${REP}_p4_tsk_338.vcf.gz \
+    > ${OUT_DIR}/rep${REP}_p4_4inds_AT.multihetsep.txt
+    
+.. code-block:: bash
+
+    sbatch make_multihetsep_p4_4inds.sh
+
+
+
+
+MSMC2
+-----
+p2
+~~
+
+
+
 .. code-block:: bash  
 
     nano run_msmc2_p2_4inds.sh
@@ -3882,3 +4090,78 @@ Debe dar longitud 8. Si da 2, está mal.
 .. code-block:: bash  
 
     sbatch run_msmc2_p2_4inds.sh
+
+p3
+~~
+
+
+.. code-block:: bash  
+
+    nano run_msmc2_p3_4inds.sh
+
+.. code-block:: bash  
+
+    #!/bin/bash
+    #SBATCH --job-name=msmcP3
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=4
+    #SBATCH --array=1-50%5
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    export PATH=/lustre/work/mhoyosro/software/msmc2-2.1.4/build/release:${PATH}
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_FILE="msmc2_pipeline/multihetsep_p3_4inds/rep${REP}_p3_4inds_AT.multihetsep.txt"
+    OUT_DIR="msmc2_pipeline/msmc2_p3_4inds_8haps"
+    mkdir -p "${OUT_DIR}"
+    
+    msmc2 \
+    -t 4 \
+    -p 1*2+25*1+1*2+1*3 \
+    -o "${OUT_DIR}/rep${REP}_p3_4inds_AT_8haps" \
+    "${IN_FILE}"
+
+p4
+~~
+
+.. code-block:: bash  
+
+    nano run_msmc2_p4_4inds.sh
+
+.. code-block:: bash  
+
+    #!/bin/bash
+    #SBATCH --job-name=msmcP4
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=4
+    #SBATCH --array=1-50%5
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
+    
+    export PATH=/lustre/work/mhoyosro/software/msmc2-2.1.4/build/release:${PATH}
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_FILE="msmc2_pipeline/multihetsep_p4_4inds/rep${REP}_p4_4inds_AT.multihetsep.txt"
+    OUT_DIR="msmc2_pipeline/msmc2_p4_4inds_8haps"
+    mkdir -p "${OUT_DIR}"
+    
+    msmc2 \
+    -t 4 \
+    -p 1*2+25*1+1*2+1*3 \
+    -o "${OUT_DIR}/rep${REP}_p4_4inds_AT_8haps" \
+    "${IN_FILE}"
+
+.. code-block:: bash  
+
+    sbatch run_msmc2_p4_4inds.sh
