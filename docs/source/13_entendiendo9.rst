@@ -3150,8 +3150,14 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     print("Done.")
 
 
+8) Lanzar el plotter
+-------------------------------------------
 
+.. code-block:: bash
 
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    python3 plotter.py
 
 
 
