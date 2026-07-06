@@ -42,6 +42,10 @@ Como MSMC2 no puede leer directamente .trees. Necesita un VCF con variantes neut
 
 .. code-block:: bash
 
+    nano trees_to_neutral_vcf.py
+
+.. code-block:: python
+
     from pathlib import Path
     import re
     import sys
@@ -204,6 +208,32 @@ Como MSMC2 no puede leer directamente .trees. Necesita un VCF con variantes neut
     
     print("Done.", flush=True)
 
+.. code-block:: bash
+
+    nano run_neutral_vcf_AT.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=vcf100
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9-100_output || exit 1
+
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+
+    python3 trees_to_neutral_vcf.py ${SLURM_ARRAY_TASK_ID}
+
+.. code-block:: bash
+
+    sbatch run_neutral_vcf_AT.sh
 
 
 
