@@ -251,6 +251,10 @@ Multihetsep
         msmc2_pipeline/individual_vcfs_p4_2inds/rep${REP}_p4_tsk_336.vcf.gz \
         > msmc2_pipeline/multihetsep_p4_2inds/rep${REP}_p4_2inds_AT.multihetsep.txt
 
+.. code-block:: bash
+
+    sbatch make_multihetsep_2inds.sh
+
 
 MSMC2: patrón p30x1_10x2
 ~~~~~~~~~~~~~~~~~~~~~~~~~
