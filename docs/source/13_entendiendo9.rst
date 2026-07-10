@@ -3161,7 +3161,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 
 
-8) Calcular el Ne por coalescencia y poner el shannon
+9) Calcular el Ne por coalescencia y poner el shannon
 -----------------------------------------------------
 
 .. code-block:: bash
@@ -3739,8 +3739,11 @@ Dibujar el panel completo con censo, Ne_H, Ne coalescente y Shannon
     print(f"Wrote {OUT_PNG}")
     print(f"Wrote {OUT_PDF}")
 
+.. code-block:: bash
 
-
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    python3 plot_entendiendo9_p2_panel_with_coalescence.py
 
 
 
