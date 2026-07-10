@@ -3415,10 +3415,38 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: bash
 
-    . $HOME/conda/etc/profile.d/conda.sh
-    conda activate biopython
-    python3 extract_pair_coalescence_ent9_one_rep.py
+Crear el lanzador
 
+    nano run_pair_coalescence_ent9.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=coalEnt9
+    #SBATCH --output=logs/coalEnt9_%A_%a.out
+    #SBATCH --error=logs/coalEnt9_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-50%10
+    #SBATCH --time=02:00:00
+    
+    set -euo pipefail
+    
+    BASE="/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output"
+    
+    cd "${BASE}" || exit 1
+    
+    mkdir -p logs
+    mkdir -p pair_coalescence_Ne_50gen
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate biopython
+    
+    REP="${SLURM_ARRAY_TASK_ID}"
+    
+    python3 extract_pair_coalescence_ent9_one_rep.py "${REP}"
 
 
 
