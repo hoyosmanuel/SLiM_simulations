@@ -3161,593 +3161,268 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 
 
-9) Calcular el Ne por coalescencia y poner el shannon
+9) Extraer la Tasa de coalescencia por réplica
 -----------------------------------------------------
 
 .. code-block:: bash
 
-    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output
-    
-    mkdir -p pair_coalescence_Ne_50gen
-    mkdir -p logs
-    
     nano extract_pair_coalescence_ent9_one_rep.py
 
 .. code-block:: bash
 
     from pathlib import Path
-    import sys
     import csv
+    import sys
+    
     import numpy as np
     import tskit
     
-    BASE = Path("/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output")
-    TREE_DIR = BASE / "trees"
-    OUT_DIR = BASE / "pair_coalescence_Ne_50gen"
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    
-    GEN_FINAL = 5000
-    BIN_SIZE = 50
-    
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python3 extract_pair_coalescence_ent9_one_rep.py <rep>")
-    
-    rep = int(sys.argv[1])
-    
-    possible_trees = [
-        TREE_DIR / f"entendiendo9_rep{rep}_sampled.trees",
-        TREE_DIR / f"rep{rep}_sampled.trees",
-        BASE / f"entendiendo9_rep{rep}_sampled.trees",
-        BASE / f"rep{rep}_sampled.trees",
-    ]
-    
-    tree_file = None
-    for f in possible_trees:
-        if f.exists():
-            tree_file = f
-            break
-    
-    if tree_file is None:
-        raise FileNotFoundError(f"No .trees found for rep {rep}")
-    
-    out_file = OUT_DIR / f"rep{rep}_pair_coalescence_Ne_50gen.csv"
-    
-    ts = tskit.load(tree_file)
-    
-    time_windows = np.concatenate([
-        np.arange(0, GEN_FINAL + BIN_SIZE, BIN_SIZE, dtype=float),
-        [np.inf]
-    ])
-    
-    samples_by_pop = {}
-    for node_id in ts.samples():
-        pop = ts.node(node_id).population
-        samples_by_pop.setdefault(pop, []).append(int(node_id))
-    
-    with open(out_file, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow([
-            "rep",
-            "population_id",
-            "time_left",
-            "time_right",
-            "time_mid",
-            "generation_slim",
-            "coal_rate",
-            "Ne_coal"
-        ])
-    
-        for pop, samples in sorted(samples_by_pop.items()):
-            if pop not in [2, 3, 4]:
-                continue
-    
-            rates = ts.pair_coalescence_rates(
-                sample_sets=[samples],
-                indexes=[(0, 0)],
-                time_windows=time_windows
-            )
-    
-            rates = np.asarray(rates).reshape(-1)
-    
-            for i, rate in enumerate(rates):
-                left = time_windows[i]
-                right = time_windows[i + 1]
-    
-                if not np.isfinite(right):
-                    continue
-    
-                mid = (left + right) / 2.0
-                generation_slim = GEN_FINAL - mid
-    
-                if np.isfinite(rate) and rate > 0:
-                    Ne_coal = 1.0 / (2.0 * rate)
-                else:
-                    Ne_coal = np.nan
-    
-                writer.writerow([
-                    rep,
-                    pop,
-                    left,
-                    right,
-                    mid,
-                    generation_slim,
-                    rate,
-                    Ne_coal
-                ])
-    
-    print(f"Wrote {out_file}")
-
-.. code-block:: bash
-
-    nano run_pair_coalescence_ent9.sh
-
-.. code-block:: bash
-
-    #!/bin/bash
-    #SBATCH --job-name=coalE9
-    #SBATCH --output=logs/coalE9_%A_%a.out
-    #SBATCH --error=logs/coalE9_%A_%a.err
-    #SBATCH --partition=nocona
-    #SBATCH --nodes=1
-    #SBATCH --ntasks=1
-    #SBATCH --cpus-per-task=1
-    #SBATCH --array=1-50%10
-    #SBATCH --time=02:00:00
-    
-    cd /lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output || exit 1
-    
-    . $HOME/conda/etc/profile.d/conda.sh
-    conda activate biopython
-    
-    python3 extract_pair_coalescence_ent9_one_rep.py ${SLURM_ARRAY_TASK_ID}
-
-.. code-block:: bash
-
-    sbatch run_pair_coalescence_ent9.sh
-
-Unir las réplicas
-
-.. code-block:: bash
-
-    rm -f pair_coalescence_Ne_50gen_allreps.csv
-    
-    head -1 pair_coalescence_Ne_50gen/rep1_pair_coalescence_Ne_50gen.csv \
-    > pair_coalescence_Ne_50gen_allreps.csv
-    
-    for f in pair_coalescence_Ne_50gen/rep*_pair_coalescence_Ne_50gen.csv
-    do
-        tail -n +2 "$f" >> pair_coalescence_Ne_50gen_allreps.csv
-    done
-    
-    wc -l pair_coalescence_Ne_50gen_allreps.csv
-    head pair_coalescence_Ne_50gen_allreps.csv
-
-Dibujar el panel completo con censo, Ne_H, Ne coalescente y Shannon
-
-.. code-block:: bash
-
-    nano plot_entendiendo9_p2_panel_with_coalescence.py
-
-.. code-block:: bash
-
-    from pathlib import Path
-    import re
-    
-    import numpy as np
-    import pandas as pd
-    import matplotlib.pyplot as plt
-    
     
     # ============================================================
-    # CONFIGURACIÓN
+    # CONFIGURACIÓN GENERAL
     # ============================================================
     
     BASE = Path(
         "/lustre/scratch/mhoyosro/project1/SLIM/entendiendo9_output"
     )
     
+    TREE_DIR = BASE / "trees"
+    
+    OUT_DIR = BASE / "pair_coalescence_Ne_50gen"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # Generación final de entendiendo9.slim.
     GEN_FINAL = 5000
-    SPLIT_GEN = 1046
     
-    POPULATION = "p2"
-    POPULATION_ID = 2
+    # Queremos exactamente los mismos bins temporales usados
+    # para representar el Ne por heterocigosidad.
+    BIN_SIZE = 50
     
-    # Archivo con las métricas generadas por SLiM.
-    # Cambia este nombre si tu archivo consolidado se llama distinto.
-    METRICS_FILE = BASE / "entendiendo9_metrics_allreps.tsv"
+    # Correspondencia entre población biológica e ID de tskit.
+    POPULATION_IDS = {
+        "p2": 2,
+        "p3": 3,
+        "p4": 4,
+    }
     
-    # Archivo producido después de unir las 50 réplicas
-    # de pair_coalescence_rates().
-    COALESCENCE_FILE = (
-        BASE / "pair_coalescence_Ne_50gen_allreps.csv"
+    
+    # ============================================================
+    # LEER EL NÚMERO DE RÉPLICA
+    # ============================================================
+    
+    if len(sys.argv) != 2:
+        raise SystemExit(
+            "Uso:\n"
+            "python3 extract_pair_coalescence_ent9_one_rep.py <rep>\n"
+            "\n"
+            "Ejemplo:\n"
+            "python3 extract_pair_coalescence_ent9_one_rep.py 1"
+        )
+    
+    rep = int(sys.argv[1])
+    
+    tree_file = (
+        TREE_DIR
+        / f"entendiendo9_rep{rep}_sampled.trees"
     )
     
-    OUT_PNG = BASE / f"{POPULATION}_panel_with_coalescent_Ne.png"
-    OUT_PDF = BASE / f"{POPULATION}_panel_with_coalescent_Ne.pdf"
+    out_file = (
+        OUT_DIR
+        / f"rep{rep}_pair_coalescence_Ne_50gen.csv"
+    )
     
-    
-    # ============================================================
-    # FUNCIONES AUXILIARES
-    # ============================================================
-    
-    def quantile_25(values):
-        """Percentil 25 ignorando NaN."""
-        return values.quantile(0.25)
-    
-    
-    def quantile_75(values):
-        """Percentil 75 ignorando NaN."""
-        return values.quantile(0.75)
-    
-    
-    def add_split_line(axis):
-        """Añade la línea vertical correspondiente al split."""
-        axis.axvline(
-            SPLIT_GEN,
-            linestyle="--",
-            linewidth=1.2,
-            color="black",
-            alpha=0.7
-        )
-    
-    
-    def apply_common_style(axis):
-        """Aplica formato común a todos los paneles."""
-        axis.set_xlim(0, GEN_FINAL)
-        axis.spines["top"].set_visible(False)
-        axis.spines["right"].set_visible(False)
-        axis.grid(False)
-    
-    
-    # ============================================================
-    # 1. LEER MÉTRICAS DE SLiM
-    # ============================================================
-    
-    if not METRICS_FILE.exists():
+    if not tree_file.exists():
         raise FileNotFoundError(
-            f"No existe el archivo de métricas:\n{METRICS_FILE}\n\n"
-            "Debes cambiar METRICS_FILE por el nombre real del archivo."
+            f"No existe el tree sequence:\n{tree_file}"
         )
     
-    metrics = pd.read_csv(METRICS_FILE, sep="\t")
     
-    required_columns = [
-        "rep",
-        "Generation",
-        "Census_p2",
-        "Ne_H_p2",
-        "Shannon_p2",
-    ]
+    # ============================================================
+    # CARGAR EL TREE SEQUENCE
+    # ============================================================
     
-    missing_columns = [
-        column for column in required_columns
-        if column not in metrics.columns
-    ]
+    ts = tskit.load(tree_file)
     
-    if missing_columns:
-        raise ValueError(
-            "Faltan estas columnas en el archivo de métricas:\n"
-            f"{missing_columns}\n\n"
-            "Columnas disponibles:\n"
-            f"{list(metrics.columns)}"
-        )
+    print(f"Replica: {rep}")
+    print(f"Tree sequence: {tree_file}")
+    print(f"Sequence length: {ts.sequence_length}")
+    print(f"Trees: {ts.num_trees}")
+    print(f"Samples: {ts.num_samples}")
     
-    df = metrics[
+    
+    # ============================================================
+    # DEFINIR VENTANAS TEMPORALES
+    # ============================================================
+    
+    # tskit mide el tiempo hacia atrás desde el muestreo:
+    #
+    # 0–50       generaciones atrás
+    # 50–100     generaciones atrás
+    # ...
+    # 4950–5000  generaciones atrás
+    #
+    # pair_coalescence_rates() requiere que la última frontera
+    # temporal sea infinito.
+    time_windows = np.concatenate(
         [
-            "rep",
-            "Generation",
-            "Census_p2",
-            "Ne_H_p2",
-            "Shannon_p2",
+            np.arange(
+                0,
+                GEN_FINAL + BIN_SIZE,
+                BIN_SIZE,
+                dtype=float,
+            ),
+            [np.inf],
         ]
-    ].copy()
-    
-    df = df.rename(
-        columns={
-            "Census_p2": "Census",
-            "Ne_H_p2": "Ne_H",
-            "Shannon_p2": "Shannon",
-        }
-    )
-    
-    for column in ["Generation", "Census", "Ne_H", "Shannon"]:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-    
-    df = df.dropna(
-        subset=["rep", "Generation", "Census", "Ne_H", "Shannon"]
     )
     
     
     # ============================================================
-    # 2. RESUMIR CENSO, Ne_H Y SHANNON
+    # EXTRAER HAPLOTIPOS POR POBLACIÓN
     # ============================================================
     
-    summary = (
-        df.groupby("Generation", as_index=False)
-        .agg(
-            Census_median=("Census", "median"),
-            Census_q25=("Census", quantile_25),
-            Census_q75=("Census", quantile_75),
+    samples_by_population = {}
     
-            NeH_median=("Ne_H", "median"),
-            NeH_q25=("Ne_H", quantile_25),
-            NeH_q75=("Ne_H", quantile_75),
+    for population_name, population_id in POPULATION_IDS.items():
     
-            Shannon_median=("Shannon", "median"),
-            Shannon_q25=("Shannon", quantile_25),
-            Shannon_q75=("Shannon", quantile_75),
-        )
-        .sort_values("Generation")
-    )
-    
-    
-    # ============================================================
-    # 3. LEER Ne COALESCENTE
-    # ============================================================
-    
-    if not COALESCENCE_FILE.exists():
-        raise FileNotFoundError(
-            f"No existe el archivo coalescente:\n{COALESCENCE_FILE}"
+        samples = np.array(
+            [
+                int(node_id)
+                for node_id in ts.samples()
+                if ts.node(node_id).population == population_id
+            ],
+            dtype=np.int32,
         )
     
-    coal = pd.read_csv(COALESCENCE_FILE)
+        if len(samples) < 2:
+            raise RuntimeError(
+                f"{population_name}, ID {population_id}, "
+                f"solo tiene {len(samples)} haplotipos."
+            )
     
-    required_coal_columns = [
-        "rep",
-        "population_id",
-        "generation_slim",
-        "Ne_coal",
-    ]
+        samples_by_population[population_name] = samples
     
-    missing_coal_columns = [
-        column for column in required_coal_columns
-        if column not in coal.columns
-    ]
-    
-    if missing_coal_columns:
-        raise ValueError(
-            "Faltan estas columnas en el archivo coalescente:\n"
-            f"{missing_coal_columns}\n\n"
-            "Columnas disponibles:\n"
-            f"{list(coal.columns)}"
+        print(
+            f"{population_name}: "
+            f"population_id={population_id}, "
+            f"haplotypes={len(samples)}"
         )
     
-    coal = coal[coal["population_id"] == POPULATION_ID].copy()
-    
-    coal["generation_slim"] = pd.to_numeric(
-        coal["generation_slim"],
-        errors="coerce"
-    )
-    
-    coal["Ne_coal"] = pd.to_numeric(
-        coal["Ne_coal"],
-        errors="coerce"
-    )
-    
-    coal = coal.replace([np.inf, -np.inf], np.nan)
-    
-    coal = coal.dropna(
-        subset=["rep", "generation_slim", "Ne_coal"]
-    )
-    
-    coal = coal[
-        (coal["Ne_coal"] > 0)
-        & (coal["Ne_coal"] < 10000)
-    ]
-    
-    coal = coal.sort_values(
-        ["rep", "generation_slim"]
-    )
-    
-    coal_summary = (
-        coal.groupby("generation_slim", as_index=False)
-        .agg(
-            NeCoal_median=("Ne_coal", "median"),
-            NeCoal_q25=("Ne_coal", quantile_25),
-            NeCoal_q75=("Ne_coal", quantile_75),
-        )
-        .sort_values("generation_slim")
-    )
-    
     
     # ============================================================
-    # 4. CREAR FIGURA
+    # CALCULAR TASAS COALESCENTES
     # ============================================================
     
-    fig, axes = plt.subplots(
-        nrows=4,
-        ncols=1,
-        figsize=(13, 11),
-        sharex=True,
-        gridspec_kw={
-            "height_ratios": [1.0, 1.25, 1.35, 1.0],
-            "hspace": 0.08,
-        },
-    )
+    with out_file.open("w", newline="") as handle:
     
-    ax_census, ax_neh, ax_coal, ax_shannon = axes
+        writer = csv.writer(handle)
     
-    
-    # ------------------------------------------------------------
-    # PANEL 1: CENSO
-    # ------------------------------------------------------------
-    
-    ax_census.fill_between(
-        summary["Generation"],
-        summary["Census_q25"],
-        summary["Census_q75"],
-        alpha=0.35,
-        label="Interquartile range",
-    )
-    
-    ax_census.plot(
-        summary["Generation"],
-        summary["Census_median"],
-        linewidth=1.6,
-        label="Median census",
-    )
-    
-    add_split_line(ax_census)
-    apply_common_style(ax_census)
-    
-    ax_census.set_ylabel("Census")
-    ax_census.set_title(
-        f"{POPULATION}: census, heterozygosity Ne, "
-        "coalescent Ne and Shannon"
-    )
-    
-    ax_census.legend(
-        frameon=False,
-        loc="upper right"
-    )
-    
-    
-    # ------------------------------------------------------------
-    # PANEL 2: Ne POR HETEROCIGOSIDAD
-    # ------------------------------------------------------------
-    
-    ax_neh.fill_between(
-        summary["Generation"],
-        summary["NeH_q25"],
-        summary["NeH_q75"],
-        alpha=0.35,
-        label="Interquartile range",
-    )
-    
-    ax_neh.plot(
-        summary["Generation"],
-        summary["NeH_median"],
-        linewidth=1.6,
-        label="Median heterozygosity Ne",
-    )
-    
-    add_split_line(ax_neh)
-    apply_common_style(ax_neh)
-    
-    ax_neh.set_ylabel(
-        r"$N_e$ heterozygosity"
-    )
-    
-    ax_neh.legend(
-        frameon=False,
-        loc="upper right"
-    )
-    
-    
-    # ------------------------------------------------------------
-    # PANEL 3: Ne COALESCENTE
-    # ------------------------------------------------------------
-    
-    for rep, rep_data in coal.groupby("rep"):
-        rep_data = rep_data.sort_values("generation_slim")
-    
-        ax_coal.step(
-            rep_data["generation_slim"],
-            rep_data["Ne_coal"],
-            where="post",
-            linewidth=0.45,
-            alpha=0.13,
+        writer.writerow(
+            [
+                "rep",
+                "population",
+                "population_id",
+                "n_haplotypes",
+                "time_left",
+                "time_right",
+                "time_mid",
+                "generation_slim",
+                "coal_rate",
+                "Ne_coal",
+            ]
         )
     
-    ax_coal.fill_between(
-        coal_summary["generation_slim"],
-        coal_summary["NeCoal_q25"],
-        coal_summary["NeCoal_q75"],
-        step="post",
-        alpha=0.25,
-        label="Interquartile range",
-    )
+        for population_name, population_id in POPULATION_IDS.items():
     
-    ax_coal.step(
-        coal_summary["generation_slim"],
-        coal_summary["NeCoal_median"],
-        where="post",
-        linewidth=2.2,
-        label="Median coalescent Ne",
-    )
+            samples = samples_by_population[population_name]
     
-    add_split_line(ax_coal)
-    apply_common_style(ax_coal)
+            # sample_sets=[samples]:
+            # define un único conjunto de haplotipos.
+            #
+            # indexes=[(0, 0)]:
+            # solicita la tasa de coalescencia entre pares
+            # tomados dentro de ese mismo conjunto.
+            rates = ts.pair_coalescence_rates(
+                sample_sets=[samples],
+                indexes=[(0, 0)],
+                time_windows=time_windows,
+            )
     
-    ax_coal.set_ylabel(
-        r"$N_e$ coalescent"
-    )
+            # Convertimos la salida a un vector simple:
+            # una tasa por intervalo temporal.
+            rates = np.asarray(rates, dtype=float).reshape(-1)
     
-    ax_coal.legend(
-        frameon=False,
-        loc="upper right"
-    )
+            expected_intervals = len(time_windows) - 1
     
+            if len(rates) != expected_intervals:
+                raise RuntimeError(
+                    f"Número inesperado de tasas para {population_name}: "
+                    f"{len(rates)}; se esperaban {expected_intervals}."
+                )
     
-    # ------------------------------------------------------------
-    # PANEL 4: SHANNON
-    # ------------------------------------------------------------
+            for index, rate in enumerate(rates):
     
-    ax_shannon.scatter(
-        df["Generation"],
-        df["Shannon"],
-        s=10,
-        alpha=0.30,
-        label="Replicates",
-    )
+                time_left = time_windows[index]
+                time_right = time_windows[index + 1]
     
-    ax_shannon.plot(
-        summary["Generation"],
-        summary["Shannon_median"],
-        linewidth=1.5,
-        label="Median Shannon",
-    )
+                # El último intervalo termina en infinito.
+                # No puede asociarse a una generación SLiM finita,
+                # así que no se guarda en la gráfica.
+                if not np.isfinite(time_right):
+                    continue
     
-    add_split_line(ax_shannon)
-    apply_common_style(ax_shannon)
+                time_mid = (time_left + time_right) / 2.0
     
-    ax_shannon.set_ylabel("Shannon")
-    ax_shannon.set_xlabel("SLiM generation")
+                # Conversión:
+                #
+                # tskit:
+                #   0 = presente, generación 5000
+                #
+                # SLiM:
+                #   5000 = presente
+                #
+                # Por tanto:
+                generation_slim = GEN_FINAL - time_mid
     
-    ax_shannon.legend(
-        frameon=False,
-        loc="upper right"
-    )
+                # En una población diploide:
+                #
+                # tasa de coalescencia = 1 / (2 Ne)
+                #
+                # entonces:
+                #
+                # Ne = 1 / (2 × tasa)
+                if np.isfinite(rate) and rate > 0:
+                    ne_coal = 1.0 / (2.0 * rate)
+                else:
+                    ne_coal = np.nan
     
+                writer.writerow(
+                    [
+                        rep,
+                        population_name,
+                        population_id,
+                        len(samples),
+                        time_left,
+                        time_right,
+                        time_mid,
+                        generation_slim,
+                        rate,
+                        ne_coal,
+                    ]
+                )
     
-    # ============================================================
-    # 5. GUARDAR
-    # ============================================================
-    
-    fig.align_ylabels(axes)
-    fig.subplots_adjust(
-        left=0.09,
-        right=0.97,
-        top=0.95,
-        bottom=0.07,
-        hspace=0.08,
-    )
-    
-    fig.savefig(
-        OUT_PNG,
-        dpi=300,
-        bbox_inches="tight"
-    )
-    
-    fig.savefig(
-        OUT_PDF,
-        bbox_inches="tight"
-    )
-    
-    plt.close(fig)
-    
-    print(f"Wrote {OUT_PNG}")
-    print(f"Wrote {OUT_PDF}")
+    print(f"Wrote: {out_file}")
+
 
 .. code-block:: bash
 
     . $HOME/conda/etc/profile.d/conda.sh
     conda activate biopython
-    python3 plot_entendiendo9_p2_panel_with_coalescence.py
+    python3 extract_pair_coalescence_ent9_one_rep.py
 
 
 
 
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 
 
