@@ -2240,6 +2240,161 @@ Simulation
 
 
 
+5) CONTADOR
+-------------------
+Este script identifica los elementos transponibles (TEs) que al final de la simulación alcanzan altas frecuencias o fijación y determina la generación en la que cada uno de ellos superó permanentemente el umbral correspondiente. Primero, clasifica cada TE según su frecuencia final en una de cuatro categorías: [0.7–0.8), [0.8–0.9), [0.9–1.0) o fijado (1.0). Después, recorre la trayectoria temporal de cada TE para encontrar la primera generación a partir de la cual nunca vuelve a caer por debajo del límite inferior de su categoría. Finalmente, para cada generación, clase de TE (DNA, RNA, LTR y SINE), población (p1–p4) y categoría de frecuencia, registra el número de TEs únicos que entraron permanentemente en esa categoría durante esa generación. El resultado es una tabla que resume la acumulación temporal de TEs de alta frecuencia a lo largo de la historia demográfica simulada y que posteriormente se utiliza para su visualización y análisis.
+
+.. code-block:: bash
+
+  nano make_highfreq_generation_counts.py
+
+.. code-block:: python 
+
+    from pathlib import Path
+    import csv
+    import re
+    import sys
+    from collections import defaultdict
+    
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output")
+    IN_DIR = BASE_DIR / "analisis"
+    
+    OUT_DIR = BASE_DIR / "analisis/highfreq_unique_tables/generation_count_tables"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    csv_files = sorted(
+        IN_DIR.glob("tesis1_*.csv"),
+        key=lambda p: int(re.search(r"_(\d+)\.csv$", p.name).group(1))
+    )
+    
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python3 make_highfreq_generation_counts.py <array_index>")
+    
+    idx = int(sys.argv[1]) - 1
+    
+    if idx < 0 or idx >= len(csv_files):
+        raise SystemExit(f"Index {idx + 1} out of range. Found {len(csv_files)} CSV files.")
+    
+    f = csv_files[idx]
+    
+    bins = [
+        ("0p7_0p8", 0.7, 0.8),
+        ("0p8_0p9", 0.8, 0.9),
+        ("0p9_1p0", 0.9, 1.0),
+        ("fixed", 1.0, 1.0000001),
+    ]
+    
+    te_classes = ["DNA", "RNA", "LTR", "SINE"]
+    pops = ["p1", "p2", "p3", "p4"]
+    
+    rep = int(re.search(r"_(\d+)\.csv$", f.name).group(1))
+    
+    print(f"Processing rep {rep}: {f.name}", flush=True)
+    
+    trajectories = defaultdict(list)
+    all_generations = set()
+    
+    with open(f, "r") as fh:
+        reader = csv.DictReader(fh)
+    
+        for row in reader:
+            gen = int(row["Generation"])
+            te_type = row["TE_Type"]
+            tag = row["TAG"]
+            freq = float(row["CARRIER_FREQ"])
+    
+            trajectories[(te_type, tag)].append((gen, freq))
+            all_generations.add(gen)
+    
+    print(f"Loaded {len(trajectories)} TE trajectories", flush=True)
+    
+    counts = defaultdict(lambda: defaultdict(int))
+    
+    for (te_type, tag), traj in trajectories.items():
+    
+        traj.sort(key=lambda x: x[0])
+    
+        final_freq = traj[-1][1]
+    
+        selected_bin = None
+        threshold = None
+    
+        for bin_name, lo, hi in bins:
+            if final_freq >= lo and final_freq < hi:
+                selected_bin = bin_name
+                threshold = lo
+                break
+    
+        if selected_bin is None:
+            continue
+    
+        permanent_start = None
+    
+        for gen, freq in reversed(traj):
+            if freq < threshold:
+                break
+            permanent_start = gen
+    
+        if permanent_start is None:
+            continue
+    
+        te_class, _, pop = te_type.partition("_TE_")
+    
+        col = f"{selected_bin}_{te_class}_TEs_{pop}"
+        counts[permanent_start][col] += 1
+    
+    columns = ["Generation"]
+    
+    for bin_name, lo, hi in bins:
+        for te_class in te_classes:
+            for pop in pops:
+                columns.append(f"{bin_name}_{te_class}_TEs_{pop}")
+    
+    out_file = OUT_DIR / f"tesis1_{rep}_highfreq_generation_counts.csv"
+    
+    with open(out_file, "w", newline="") as outfh:
+        writer = csv.DictWriter(outfh, fieldnames=columns)
+        writer.writeheader()
+    
+        for gen in sorted(all_generations):
+            row = {"Generation": gen}
+    
+            for c in columns[1:]:
+                row[c] = counts[gen].get(c, 0)
+    
+            writer.writerow(row)
+    
+    print(f"saved {out_file}", flush=True)
+    print("Done.", flush=True)
+
+.. code-block:: bash
+
+  run_highfreq_counts.sh
+
+.. code-block:: python 
+
+    #!/bin/bash
+    #SBATCH --job-name=hiFreq9
+    #SBATCH --output=logs/%x_%A_%a.out
+    #SBATCH --error=logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%5
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+    
+    mkdir -p logs
+    mkdir -p analisis/highfreq_unique_tables/generation_count_tables
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    
+    python3 make_highfreq_generation_counts.py ${SLURM_ARRAY_TASK_ID}
+
+
+
 
 
 
