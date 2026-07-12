@@ -3579,3 +3579,261 @@ Lanzar:
 .. code-block:: bash
 
     sbatch  run_pair_coalescence_tesis1.sh
+
+
+10 Unir las réplicas de análisis de Coalescencia
+---------------------------------------------------
+
+.. code-block:: bash
+
+    nano combine_pair_coalescence_tesis1.py
+
+.. code-block:: bash
+    
+    #!/usr/bin/env python3
+    
+    from pathlib import Path
+    import re
+    
+    import pandas as pd
+    
+    
+    # ============================================================
+    # RUTAS
+    # ============================================================
+    
+    BASE = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    INPUT_DIR = BASE / "pair_coalescence_Ne_50gen"
+    
+    OUTPUT_FILE = (
+        BASE / "pair_coalescence_Ne_50gen_allreps.csv"
+    )
+    
+    EXPECTED_REPLICATES = 100
+    
+    
+    # ============================================================
+    # EXTRAER EL NÚMERO DE RÉPLICA DEL NOMBRE
+    # ============================================================
+    
+    def extract_rep(path: Path) -> int:
+        """
+        Extrae el número desde nombres como:
+    
+        rep1_pair_coalescence_Ne_50gen.csv
+        rep25_pair_coalescence_Ne_50gen.csv
+        rep100_pair_coalescence_Ne_50gen.csv
+        """
+    
+        match = re.search(r"rep(\d+)", path.name)
+    
+        if match is None:
+            raise ValueError(
+                f"No pude extraer el número de réplica de: {path.name}"
+            )
+    
+        return int(match.group(1))
+    
+    
+    # ============================================================
+    # LOCALIZAR Y ORDENAR LOS ARCHIVOS
+    # ============================================================
+    
+    files = sorted(
+        INPUT_DIR.glob(
+            "rep*_pair_coalescence_Ne_50gen.csv"
+        ),
+        key=extract_rep,
+    )
+    
+    print(f"Archivos encontrados: {len(files)}")
+    
+    if len(files) != EXPECTED_REPLICATES:
+        raise RuntimeError(
+            f"Se encontraron {len(files)} archivos, "
+            f"pero se esperaban {EXPECTED_REPLICATES}."
+        )
+    
+    
+    # ============================================================
+    # COMPROBAR QUE ESTÉN TODAS LAS RÉPLICAS 1–100
+    # ============================================================
+    
+    observed_reps = [
+        extract_rep(path)
+        for path in files
+    ]
+    
+    expected_reps = list(
+        range(1, EXPECTED_REPLICATES + 1)
+    )
+    
+    missing_reps = sorted(
+        set(expected_reps) - set(observed_reps)
+    )
+    
+    duplicated_reps = sorted(
+        rep
+        for rep in set(observed_reps)
+        if observed_reps.count(rep) > 1
+    )
+    
+    if missing_reps:
+        raise RuntimeError(
+            "Faltan las siguientes réplicas:\n"
+            + ", ".join(map(str, missing_reps))
+        )
+    
+    if duplicated_reps:
+        raise RuntimeError(
+            "Hay réplicas duplicadas:\n"
+            + ", ".join(map(str, duplicated_reps))
+        )
+    
+    
+    # ============================================================
+    # LEER Y VALIDAR CADA ARCHIVO
+    # ============================================================
+    
+    tables = []
+    
+    reference_columns = None
+    
+    for file in files:
+    
+        rep = extract_rep(file)
+    
+        if file.stat().st_size == 0:
+            raise RuntimeError(
+                f"El archivo está vacío: {file}"
+            )
+    
+        table = pd.read_csv(file)
+    
+        if reference_columns is None:
+            reference_columns = table.columns.tolist()
+    
+        elif table.columns.tolist() != reference_columns:
+            raise RuntimeError(
+                f"Las columnas de {file.name} "
+                "no coinciden con las del primer archivo."
+            )
+    
+        if table.empty:
+            raise RuntimeError(
+                f"El archivo no contiene filas: {file}"
+            )
+    
+        file_reps = set(table["rep"].unique())
+    
+        if file_reps != {rep}:
+            raise RuntimeError(
+                f"{file.name} debería contener únicamente rep={rep}, "
+                f"pero contiene: {sorted(file_reps)}"
+            )
+    
+        expected_populations = {"p2", "p3", "p4"}
+        observed_populations = set(
+            table["population"].unique()
+        )
+    
+        if observed_populations != expected_populations:
+            raise RuntimeError(
+                f"{file.name} tiene poblaciones inesperadas.\n"
+                f"Esperadas: {sorted(expected_populations)}\n"
+                f"Observadas: {sorted(observed_populations)}"
+            )
+    
+        # Esperamos:
+        # 100 bins para p2
+        # 100 bins para p3
+        # 100 bins para p4
+        # Total: 300 filas por réplica.
+        rows_by_population = (
+            table.groupby("population")
+            .size()
+            .to_dict()
+        )
+    
+        for population in expected_populations:
+            if rows_by_population.get(population, 0) != 100:
+                raise RuntimeError(
+                    f"{file.name}: {population} contiene "
+                    f"{rows_by_population.get(population, 0)} filas; "
+                    "se esperaban 100."
+                )
+    
+        print(
+            f"rep{rep}: "
+            f"{len(table)} filas verificadas"
+        )
+    
+        tables.append(table)
+    
+    
+    # ============================================================
+    # UNIR LAS 100 RÉPLICAS
+    # ============================================================
+    
+    combined = pd.concat(
+        tables,
+        ignore_index=True,
+    )
+    
+    combined = combined.sort_values(
+        [
+            "population_id",
+            "rep",
+            "generation_slim",
+        ]
+    ).reset_index(drop=True)
+    
+    
+    # ============================================================
+    # COMPROBACIONES FINALES
+    # ============================================================
+    
+    expected_rows = (
+        EXPECTED_REPLICATES
+        * 3
+        * 100
+    )
+    
+    if len(combined) != expected_rows:
+        raise RuntimeError(
+            f"El archivo combinado contiene {len(combined)} filas, "
+            f"pero se esperaban {expected_rows}."
+        )
+    
+    if set(combined["rep"].unique()) != set(expected_reps):
+        raise RuntimeError(
+            "La columna rep del archivo combinado no contiene "
+            "exactamente las réplicas 1–100."
+        )
+    
+    
+    # ============================================================
+    # GUARDAR
+    # ============================================================
+    
+    combined.to_csv(
+        OUTPUT_FILE,
+        index=False,
+    )
+    
+    print("\nCombinación terminada correctamente.")
+    print(f"Archivo: {OUTPUT_FILE}")
+    print(f"Filas: {len(combined)}")
+    print(f"Réplicas: {combined['rep'].nunique()}")
+    print(
+        "Poblaciones:",
+        sorted(combined["population"].unique())
+    )
+
+.. code-block:: bash
+
+    conda activate biopython
+    python3 combine_pair_coalescence_tesis1.py
