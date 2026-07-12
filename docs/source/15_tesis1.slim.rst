@@ -2395,8 +2395,113 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 
 
+6) Crear un Mezclador
+----------------------
 
+.. code-block:: python 
 
+    nano run_highfreq_counts.sh
+
+.. code-block:: python 
+
+    from pathlib import Path
+    import pandas as pd
+    import re
+    
+    DEMOGRAPHY_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    COUNTS_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/"
+        "analisis/highfreq_unique_tables/generation_count_tables"
+    )
+    
+    OUTPUT_DIR = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/"
+        "merged_with_highfreq_TE_counts"
+    )
+    
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    rep_files = sorted(
+        DEMOGRAPHY_DIR.glob("tesis1_rep*.txt"),
+        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+    )
+    
+    print(f"Found {len(rep_files)} demographic files")
+    
+    for rep_file in rep_files:
+    
+        m = re.search(r"rep(\d+)", rep_file.name)
+    
+        if m is None:
+            continue
+    
+        rep_id = int(m.group(1))
+    
+        count_files = list(
+            COUNTS_DIR.glob(
+                f"tesis1_*_{rep_id}_highfreq_generation_counts.csv"
+            )
+        )
+    
+        if len(count_files) == 0:
+            print(f"Missing counts file for rep {rep_id}")
+            continue
+    
+        if len(count_files) > 1:
+            raise RuntimeError(f"Multiple count files found for rep {rep_id}: {count_files}")
+    
+        count_file = count_files[0]
+    
+        print(f"Merging rep {rep_id}")
+        print(f"  demo:   {rep_file.name}")
+        print(f"  counts: {count_file.name}")
+    
+        demo = pd.read_csv(rep_file, sep="\t")
+        counts = pd.read_csv(count_file)
+    
+        demo["Generation"] = pd.to_numeric(demo["Generation"], errors="coerce")
+        counts["Generation"] = pd.to_numeric(counts["Generation"], errors="coerce")
+    
+        demo = demo.dropna(subset=["Generation"])
+        counts = counts.dropna(subset=["Generation"])
+    
+        demo["Generation"] = demo["Generation"].astype(int)
+        counts["Generation"] = counts["Generation"].astype(int)
+    
+        merged = demo.merge(
+            counts,
+            on="Generation",
+            how="left"
+        )
+    
+        te_cols = [
+            c for c in counts.columns
+            if c != "Generation"
+        ]
+    
+        merged[te_cols] = (
+            merged[te_cols]
+            .fillna(0)
+            .astype(int)
+        )
+    
+        outfile = (
+            OUTPUT_DIR /
+            f"tesis1_rep{rep_id}_merged.txt"
+        )
+    
+        merged.to_csv(
+            outfile,
+            sep="\t",
+            index=False
+        )
+    
+        print(f"  saved {outfile}")
+    
+    print("Done.")
 
 
 
