@@ -2208,3 +2208,43 @@ Simulation
         print(f"WARNING: no TE rows found in {out_file.name}", flush=True)
     
     print("Done.", flush=True)
+
+
+4) Run to_csv.py
+---------------------------
+
+.. code-block:: bash
+
+    run_to_csv.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=tsis1
+    #SBATCH --output=logs/%x_%A_%a.out
+    #SBATCH --error=logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%20
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+    
+    mkdir -p logs analisis
+    
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    
+    python to_csv.py ${SLURM_ARRAY_TASK_ID}
+
+
+
+
+
+
+
+
+
+
+
