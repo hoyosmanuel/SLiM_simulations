@@ -2512,7 +2512,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     python3 merger.py
 
 
-8) Calcular las frecuencias altas y dibujar
+8) coalescencia
 --------------------------------------------
 
 .. code-block:: python 
@@ -3154,3 +3154,305 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     print("Done.")
 
 
+8) Lanzar el plotter
+--------------------------------------------
+
+.. code-block:: python 
+
+    . $HOME/conda/etc/profile.d/conda.sh
+    conda activate biopython
+    python3 plotter.py
+
+
+9) Extraer tasas de Coalescencia
+--------------------------------------------
+
+.. code-block:: python 
+
+    nano extract_pair_coalescence_tesis1.py
+
+.. code-block:: python
+
+    from pathlib import Path
+    import csv
+    import sys
+    
+    import numpy as np
+    import tskit
+    
+    
+    # ============================================================
+    # CONFIGURACIÓN GENERAL
+    # ============================================================
+    
+    BASE = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    TREE_DIR = BASE / "trees"
+    
+    OUT_DIR = BASE / "pair_coalescence_Ne_50gen"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # Generación final de tesis1.slim.
+    GEN_FINAL = 5000
+    
+    # Queremos exactamente los mismos bins temporales usados
+    # para representar el Ne por heterocigosidad.
+    BIN_SIZE = 50
+    
+    # Correspondencia entre población biológica e ID de tskit.
+    POPULATION_IDS = {
+        "p2": 2,
+        "p3": 3,
+        "p4": 4,
+    }
+    
+    
+    # ============================================================
+    # LEER EL NÚMERO DE RÉPLICA
+    # ============================================================
+    
+    if len(sys.argv) != 2:
+        raise SystemExit(
+            "Uso:\n"
+            "python3 extract_pair_coalescence_tesis1_one_rep.py <rep>\n"
+            "\n"
+            "Ejemplo:\n"
+            "python3 extract_pair_coalescence_tesis1_one_rep.py 1"
+        )
+    
+    rep = int(sys.argv[1])
+    
+    tree_file = (
+        TREE_DIR
+        / f"tesis1_rep{rep}_sampled.trees"
+    )
+    
+    out_file = (
+        OUT_DIR
+        / f"rep{rep}_pair_coalescence_Ne_50gen.csv"
+    )
+    
+    if not tree_file.exists():
+        raise FileNotFoundError(
+            f"No existe el tree sequence:\n{tree_file}"
+        )
+    
+    
+    # ============================================================
+    # CARGAR EL TREE SEQUENCE
+    # ============================================================
+    
+    ts = tskit.load(tree_file)
+    
+    print(f"Replica: {rep}")
+    print(f"Tree sequence: {tree_file}")
+    print(f"Sequence length: {ts.sequence_length}")
+    print(f"Trees: {ts.num_trees}")
+    print(f"Samples: {ts.num_samples}")
+    
+    
+    # ============================================================
+    # DEFINIR VENTANAS TEMPORALES
+    # ============================================================
+    
+    # tskit mide el tiempo hacia atrás desde el muestreo:
+    #
+    # 0–50       generaciones atrás
+    # 50–100     generaciones atrás
+    # ...
+    # 4950–5000  generaciones atrás
+    #
+    # pair_coalescence_rates() requiere que la última frontera
+    # temporal sea infinito.
+    time_windows = np.concatenate(
+        [
+            np.arange(
+                0,
+                GEN_FINAL + BIN_SIZE,
+                BIN_SIZE,
+                dtype=float,
+            ),
+            [np.inf],
+        ]
+    )
+    
+    
+    # ============================================================
+    # EXTRAER HAPLOTIPOS POR POBLACIÓN
+    # ============================================================
+    
+    samples_by_population = {}
+    
+    for population_name, population_id in POPULATION_IDS.items():
+    
+        samples = np.array(
+            [
+                int(node_id)
+                for node_id in ts.samples()
+                if ts.node(node_id).population == population_id
+            ],
+            dtype=np.int32,
+        )
+    
+        if len(samples) < 2:
+            raise RuntimeError(
+                f"{population_name}, ID {population_id}, "
+                f"solo tiene {len(samples)} haplotipos."
+            )
+    
+        samples_by_population[population_name] = samples
+    
+        print(
+            f"{population_name}: "
+            f"population_id={population_id}, "
+            f"haplotypes={len(samples)}"
+        )
+    
+    
+    # ============================================================
+    # CALCULAR TASAS COALESCENTES
+    # ============================================================
+    
+    with out_file.open("w", newline="") as handle:
+    
+        writer = csv.writer(handle)
+    
+        writer.writerow(
+            [
+                "rep",
+                "population",
+                "population_id",
+                "n_haplotypes",
+                "time_left",
+                "time_right",
+                "time_mid",
+                "generation_slim",
+                "coal_rate",
+                "Ne_coal",
+            ]
+        )
+    
+        for population_name, population_id in POPULATION_IDS.items():
+    
+            samples = samples_by_population[population_name]
+    
+            # sample_sets=[samples]:
+            # define un único conjunto de haplotipos.
+            #
+            # indexes=[(0, 0)]:
+            # solicita la tasa de coalescencia entre pares
+            # tomados dentro de ese mismo conjunto.
+            rates = ts.pair_coalescence_rates(
+                sample_sets=[samples],
+                indexes=[(0, 0)],
+                time_windows=time_windows,
+            )
+    
+            # Convertimos la salida a un vector simple:
+            # una tasa por intervalo temporal.
+            rates = np.asarray(rates, dtype=float).reshape(-1)
+    
+            expected_intervals = len(time_windows) - 1
+    
+            if len(rates) != expected_intervals:
+                raise RuntimeError(
+                    f"Número inesperado de tasas para {population_name}: "
+                    f"{len(rates)}; se esperaban {expected_intervals}."
+                )
+    
+            for index, rate in enumerate(rates):
+    
+                time_left = time_windows[index]
+                time_right = time_windows[index + 1]
+    
+                # El último intervalo termina en infinito.
+                # No puede asociarse a una generación SLiM finita,
+                # así que no se guarda en la gráfica.
+                if not np.isfinite(time_right):
+                    continue
+    
+                time_mid = (time_left + time_right) / 2.0
+    
+                # Conversión:
+                #
+                # tskit:
+                #   0 = presente, generación 5000
+                #
+                # SLiM:
+                #   5000 = presente
+                #
+                # Por tanto:
+                generation_slim = GEN_FINAL - time_mid
+    
+                # En una población diploide:
+                #
+                # tasa de coalescencia = 1 / (2 Ne)
+                #
+                # entonces:
+                #
+                # Ne = 1 / (2 × tasa)
+                if np.isfinite(rate) and rate > 0:
+                    ne_coal = 1.0 / (2.0 * rate)
+                else:
+                    ne_coal = np.nan
+    
+                writer.writerow(
+                    [
+                        rep,
+                        population_name,
+                        population_id,
+                        len(samples),
+                        time_left,
+                        time_right,
+                        time_mid,
+                        generation_slim,
+                        rate,
+                        ne_coal,
+                    ]
+                )
+    
+    print(f"Wrote: {out_file}")
+
+
+Crear el lanzador
+
+.. code-block:: bash
+
+    nano run_pair_coalescence_tesis1.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=CoTES1
+    #SBATCH --output=logs/coalT1_%A_%a.out
+    #SBATCH --error=logs/coalT1_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    #SBATCH --time=02:00:00
+    
+    set -euo pipefail
+    
+    BASE="/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    
+    cd "${BASE}" || exit 1
+    
+    mkdir -p logs
+    mkdir -p pair_coalescence_Ne_50gen
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate biopython
+    
+    REP="${SLURM_ARRAY_TASK_ID}"
+    
+    python3 extract_pair_coalescence_tesis1.py "${REP}"
+    
+Lanzar:
+
+.. code-block:: bash
+
+    sbatch run_pair_coalescence_ent9.sh
