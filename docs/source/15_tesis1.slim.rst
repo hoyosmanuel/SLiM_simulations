@@ -3837,3 +3837,913 @@ Lanzar:
 
     conda activate biopython
     python3 combine_pair_coalescence_tesis1.py
+
+
+11) Dibujo de la coalescencia
+------------------------------
+
+.. code-block:: bash
+
+    nano plot_tesis1_census_heterozygosity_coalescence.py
+
+.. code-block:: bash
+
+    #!/usr/bin/env python3
+    
+    from pathlib import Path
+    import re
+    
+    import numpy as np
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    
+    
+    # ============================================================
+    # CONFIGURACIÓN GENERAL
+    # ============================================================
+    
+    BASE = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    # Archivo combinado producido después de calcular
+    # pair_coalescence_rates() para las 100 réplicas.
+    COAL_FILE = (
+        BASE / "pair_coalescence_Ne_50gen_allreps.csv"
+    )
+    
+    # Carpeta donde se guardarán las figuras.
+    OUT_DIR = BASE / "figures_coalescence"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # La simulación termina en la generación 5000.
+    GEN_FINAL = 5000
+    
+    # La población ancestral p1 se divide en p2, p3 y p4
+    # en la generación 1046.
+    SPLIT_GEN = 1046
+    
+    # Número esperado de réplicas de tesis1.slim.
+    EXPECTED_REPLICATES = 100
+    
+    POPULATIONS = ["p2", "p3", "p4"]
+    
+    
+    # ============================================================
+    # COLUMNAS DE LOS ARCHIVOS tesis1_rep*.txt
+    # ============================================================
+    
+    # Este código usa Ne_NEUTRAL_pX:
+    #
+    # Ne_NEUTRAL_pX = H_m1_pX / (4 * MU)
+    #
+    # Es decir, representa el Ne estimado exclusivamente con
+    # la clase neutral m1.
+    #
+    # El nombre interno "Ne_H" usado más abajo no es una columna
+    # original de los archivos. Es únicamente un nombre práctico
+    # dentro del dataframe gráfico.
+    
+    COLUMN_MAP = {
+        "p1": {
+            "census": "Census_p1",
+            "neh": "Ne_NEUTRAL_p1",
+        },
+        "p2": {
+            "census": "Census_p2",
+            "neh": "Ne_NEUTRAL_p2",
+        },
+        "p3": {
+            "census": "Census_p3",
+            "neh": "Ne_NEUTRAL_p3",
+        },
+        "p4": {
+            "census": "Census_p4",
+            "neh": "Ne_NEUTRAL_p4",
+        },
+    }
+    
+    
+    # ============================================================
+    # FUNCIONES AUXILIARES
+    # ============================================================
+    
+    def extract_rep(path: Path) -> int:
+        """
+        Extrae el número de réplica desde nombres como:
+    
+        tesis1_rep1.txt
+        tesis1_rep25.txt
+        tesis1_rep100.txt
+        """
+    
+        match = re.search(r"rep(\d+)", path.name)
+    
+        if match is None:
+            raise ValueError(
+                "No pude extraer el número de réplica de: "
+                f"{path.name}"
+            )
+    
+        return int(match.group(1))
+    
+    
+    def median_summary(
+        dataframe: pd.DataFrame,
+        x_column: str,
+        y_column: str,
+    ) -> pd.DataFrame:
+        """
+        Resume las 100 réplicas en cada punto temporal.
+    
+        Calcula:
+    
+        - mediana;
+        - percentil 2.5;
+        - percentil 25;
+        - percentil 75;
+        - percentil 97.5;
+        - número de observaciones válidas.
+    
+        La mediana es preferible a la media para Ne coalescente,
+        porque la inversión de tasas muy pequeñas puede generar
+        distribuciones fuertemente sesgadas hacia valores altos.
+        """
+    
+        summary = (
+            dataframe
+            .groupby(x_column, as_index=False)
+            .agg(
+                median=(
+                    y_column,
+                    "median",
+                ),
+                lower_95=(
+                    y_column,
+                    lambda x: np.nanquantile(x, 0.025),
+                ),
+                lower_50=(
+                    y_column,
+                    lambda x: np.nanquantile(x, 0.25),
+                ),
+                upper_50=(
+                    y_column,
+                    lambda x: np.nanquantile(x, 0.75),
+                ),
+                upper_95=(
+                    y_column,
+                    lambda x: np.nanquantile(x, 0.975),
+                ),
+                n_valid=(
+                    y_column,
+                    "count",
+                ),
+            )
+            .sort_values(x_column)
+            .reset_index(drop=True)
+        )
+    
+        return summary
+    
+    
+    def build_piecewise_population(
+        dataframe: pd.DataFrame,
+        descendant: str,
+    ) -> pd.DataFrame:
+        """
+        Construye una trayectoria continua p1 → descendiente.
+    
+        Generaciones anteriores a 1046:
+            utiliza Census_p1 y Ne_NEUTRAL_p1.
+    
+        Desde la generación 1046:
+            utiliza los valores correspondientes a p2, p3 o p4.
+    
+        Esta imbricación reproduce la historia completa del linaje:
+        población ancestral antes de la especiación y población
+        descendiente después de la especiación.
+        """
+    
+        ancestral_census_column = (
+            COLUMN_MAP["p1"]["census"]
+        )
+    
+        ancestral_neh_column = (
+            COLUMN_MAP["p1"]["neh"]
+        )
+    
+        descendant_census_column = (
+            COLUMN_MAP[descendant]["census"]
+        )
+    
+        descendant_neh_column = (
+            COLUMN_MAP[descendant]["neh"]
+        )
+    
+        output = dataframe[
+            [
+                "rep",
+                "Generation",
+            ]
+        ].copy()
+    
+        output["population"] = descendant
+    
+        output["census"] = np.where(
+            dataframe["Generation"] < SPLIT_GEN,
+            dataframe[ancestral_census_column],
+            dataframe[descendant_census_column],
+        )
+    
+        # Ne_H es un nombre interno.
+        # Los valores proceden de Ne_NEUTRAL_p1 y Ne_NEUTRAL_pX.
+        output["Ne_H"] = np.where(
+            dataframe["Generation"] < SPLIT_GEN,
+            dataframe[ancestral_neh_column],
+            dataframe[descendant_neh_column],
+        )
+    
+        return output
+    
+    
+    # ============================================================
+    # LOCALIZAR LOS ARCHIVOS DEMOGRÁFICOS DE tesis1.slim
+    # ============================================================
+    
+    demography_files = sorted(
+        BASE.glob("tesis1_rep*.txt"),
+        key=extract_rep,
+    )
+    
+    print(
+        "Archivos demográficos encontrados:",
+        len(demography_files),
+    )
+    
+    if len(demography_files) == 0:
+        raise FileNotFoundError(
+            "No encontré archivos tesis1_rep*.txt en:\n"
+            f"{BASE}"
+        )
+    
+    if len(demography_files) != EXPECTED_REPLICATES:
+        raise RuntimeError(
+            f"Se encontraron {len(demography_files)} archivos "
+            f"demográficos, pero se esperaban "
+            f"{EXPECTED_REPLICATES}."
+        )
+    
+    
+    # ============================================================
+    # COMPROBAR QUE EXISTAN EXACTAMENTE LAS RÉPLICAS 1–100
+    # ============================================================
+    
+    observed_reps = [
+        extract_rep(file)
+        for file in demography_files
+    ]
+    
+    expected_reps = list(
+        range(1, EXPECTED_REPLICATES + 1)
+    )
+    
+    missing_reps = sorted(
+        set(expected_reps) - set(observed_reps)
+    )
+    
+    duplicated_reps = sorted(
+        rep
+        for rep in set(observed_reps)
+        if observed_reps.count(rep) > 1
+    )
+    
+    if missing_reps:
+        raise RuntimeError(
+            "Faltan los siguientes archivos demográficos:\n"
+            + ", ".join(
+                f"rep{rep}"
+                for rep in missing_reps
+            )
+        )
+    
+    if duplicated_reps:
+        raise RuntimeError(
+            "Hay réplicas demográficas duplicadas:\n"
+            + ", ".join(
+                f"rep{rep}"
+                for rep in duplicated_reps
+            )
+        )
+    
+    
+    # ============================================================
+    # LEER LOS ARCHIVOS DEMOGRÁFICOS
+    # ============================================================
+    
+    demography_tables = []
+    
+    reference_columns = None
+    
+    for file in demography_files:
+    
+        rep = extract_rep(file)
+    
+        if file.stat().st_size == 0:
+            raise RuntimeError(
+                f"El archivo está vacío: {file}"
+            )
+    
+        table = pd.read_csv(
+            file,
+            sep="\t",
+        )
+    
+        if table.empty:
+            raise RuntimeError(
+                f"El archivo no contiene datos: {file}"
+            )
+    
+        if reference_columns is None:
+            reference_columns = table.columns.tolist()
+    
+        elif table.columns.tolist() != reference_columns:
+            raise RuntimeError(
+                f"Las columnas de {file.name} no coinciden "
+                "con las del primer archivo demográfico."
+            )
+    
+        table["rep"] = rep
+    
+        demography_tables.append(table)
+    
+    
+    demography = pd.concat(
+        demography_tables,
+        ignore_index=True,
+    )
+    
+    print(
+        "Filas demográficas combinadas:",
+        len(demography),
+    )
+    
+    
+    # ============================================================
+    # VERIFICAR COLUMNAS DEMOGRÁFICAS
+    # ============================================================
+    
+    required_columns = {
+        "Generation",
+        "Census_p1",
+        "Census_p2",
+        "Census_p3",
+        "Census_p4",
+        "Ne_NEUTRAL_p1",
+        "Ne_NEUTRAL_p2",
+        "Ne_NEUTRAL_p3",
+        "Ne_NEUTRAL_p4",
+    }
+    
+    missing_columns = (
+        required_columns
+        - set(demography.columns)
+    )
+    
+    if missing_columns:
+        raise ValueError(
+            "Faltan columnas en los archivos demográficos:\n"
+            + "\n".join(
+                sorted(missing_columns)
+            )
+        )
+    
+    print(
+        "Columnas demográficas verificadas correctamente."
+    )
+    
+    
+    # ============================================================
+    # VERIFICAR GENERACIONES DEMOGRÁFICAS
+    # ============================================================
+    
+    if demography["Generation"].min() < 1:
+        raise RuntimeError(
+            "Se encontraron generaciones menores que 1."
+        )
+    
+    if demography["Generation"].max() != GEN_FINAL:
+        raise RuntimeError(
+            "La generación máxima encontrada es "
+            f"{demography['Generation'].max()}, "
+            f"pero se esperaba {GEN_FINAL}."
+        )
+    
+    demography_replicates = set(
+        demography["rep"].unique()
+    )
+    
+    if demography_replicates != set(expected_reps):
+        raise RuntimeError(
+            "Las réplicas demográficas combinadas no corresponden "
+            "exactamente a 1–100."
+        )
+    
+    
+    # ============================================================
+    # LEER DATOS DE COALESCENCIA
+    # ============================================================
+    
+    if not COAL_FILE.is_file():
+        raise FileNotFoundError(
+            "No existe el archivo combinado de coalescencia:\n"
+            f"{COAL_FILE}"
+        )
+    
+    if COAL_FILE.stat().st_size == 0:
+        raise RuntimeError(
+            "El archivo combinado de coalescencia está vacío:\n"
+            f"{COAL_FILE}"
+        )
+    
+    coalescence = pd.read_csv(
+        COAL_FILE
+    )
+    
+    required_coalescence_columns = {
+        "rep",
+        "population",
+        "population_id",
+        "generation_slim",
+        "Ne_coal",
+    }
+    
+    missing_coalescence_columns = (
+        required_coalescence_columns
+        - set(coalescence.columns)
+    )
+    
+    if missing_coalescence_columns:
+        raise ValueError(
+            "Faltan columnas en el archivo de coalescencia:\n"
+            + "\n".join(
+                sorted(missing_coalescence_columns)
+            )
+        )
+    
+    
+    # ============================================================
+    # VALIDAR LA IDENTIDAD DE LA SIMULACIÓN
+    # ============================================================
+    
+    # Los archivos nuevos tienen una columna "simulation".
+    # Este bloque también admite archivos antiguos sin ella.
+    
+    if "simulation" in coalescence.columns:
+    
+        simulations_found = set(
+            coalescence["simulation"]
+            .dropna()
+            .astype(str)
+            .unique()
+        )
+    
+        if simulations_found != {"tesis1"}:
+            raise RuntimeError(
+                "El archivo coalescente no contiene "
+                "exclusivamente datos de tesis1.\n"
+                f"Valores encontrados: {sorted(simulations_found)}"
+            )
+    
+    
+    # ============================================================
+    # LIMPIAR DATOS COALESCENTES
+    # ============================================================
+    
+    coalescence = coalescence.replace(
+        [np.inf, -np.inf],
+        np.nan,
+    )
+    
+    # Conservamos inicialmente las filas aunque Ne_coal sea NaN,
+    # para poder informar cuántos bins no fueron estimables.
+    total_coalescent_rows = len(coalescence)
+    
+    undefined_coalescent_rows = int(
+        coalescence["Ne_coal"].isna().sum()
+    )
+    
+    coalescence = coalescence.dropna(
+        subset=[
+            "generation_slim",
+            "Ne_coal",
+        ]
+    )
+    
+    coalescence = coalescence[
+        (coalescence["Ne_coal"] > 0)
+        & (coalescence["generation_slim"] >= 0)
+        & (coalescence["generation_slim"] <= GEN_FINAL)
+    ].copy()
+    
+    print(
+        "Filas coalescentes totales:",
+        total_coalescent_rows,
+    )
+    
+    print(
+        "Filas con Ne coalescente indefinido:",
+        undefined_coalescent_rows,
+    )
+    
+    print(
+        "Filas coalescentes válidas:",
+        len(coalescence),
+    )
+    
+    
+    # ============================================================
+    # VERIFICAR RÉPLICAS Y POBLACIONES COALESCENTES
+    # ============================================================
+    
+    coalescent_replicates = set(
+        coalescence["rep"].unique()
+    )
+    
+    missing_coalescent_reps = sorted(
+        set(expected_reps)
+        - coalescent_replicates
+    )
+    
+    if missing_coalescent_reps:
+        raise RuntimeError(
+            "Después de limpiar los datos, faltan por completo "
+            "las siguientes réplicas coalescentes:\n"
+            + ", ".join(
+                f"rep{rep}"
+                for rep in missing_coalescent_reps
+            )
+        )
+    
+    observed_populations = set(
+        coalescence["population"].unique()
+    )
+    
+    expected_populations = set(POPULATIONS)
+    
+    if observed_populations != expected_populations:
+        raise RuntimeError(
+            "Las poblaciones del archivo coalescente "
+            "no coinciden con las esperadas.\n"
+            f"Esperadas: {sorted(expected_populations)}\n"
+            f"Observadas: {sorted(observed_populations)}"
+        )
+    
+    
+    # ============================================================
+    # CREAR UNA FIGURA PARA p2, p3 Y p4
+    # ============================================================
+    
+    for descendant in POPULATIONS:
+    
+        print(
+            f"\nConstruyendo figura para {descendant}..."
+        )
+    
+        # --------------------------------------------------------
+        # Trayectoria p1 → descendiente:
+        #
+        # p1 antes de la generación 1046;
+        # p2, p3 o p4 desde la generación 1046.
+        # --------------------------------------------------------
+    
+        trajectory = build_piecewise_population(
+            demography,
+            descendant,
+        )
+    
+        # --------------------------------------------------------
+        # Coalescencia de la población descendiente.
+        #
+        # Los haplotipos finales contienen:
+        #
+        # - la historia de p2/p3/p4 después del split;
+        # - la historia ancestral en p1 antes del split.
+        # --------------------------------------------------------
+    
+        coal_pop = coalescence[
+            coalescence["population"] == descendant
+        ].copy()
+    
+        if coal_pop.empty:
+            raise ValueError(
+                "No hay datos de coalescencia para "
+                f"{descendant}."
+            )
+    
+    
+        # ========================================================
+        # RESÚMENES ENTRE LAS 100 RÉPLICAS
+        # ========================================================
+    
+        census_summary = median_summary(
+            trajectory,
+            "Generation",
+            "census",
+        )
+    
+        neh_summary = median_summary(
+            trajectory,
+            "Generation",
+            "Ne_H",
+        )
+    
+        coal_summary = median_summary(
+            coal_pop,
+            "generation_slim",
+            "Ne_coal",
+        )
+    
+    
+        # ========================================================
+        # CREAR LOS TRES PANELES VERTICALES
+        # ========================================================
+    
+        fig, axes = plt.subplots(
+            nrows=3,
+            ncols=1,
+            figsize=(12, 10),
+            sharex=True,
+            gridspec_kw={
+                "height_ratios": [
+                    1.0,
+                    1.15,
+                    1.35,
+                ],
+                "hspace": 0.08,
+            },
+        )
+    
+        census_ax = axes[0]
+        neh_ax = axes[1]
+        coal_ax = axes[2]
+    
+    
+        # ========================================================
+        # PANEL 1: TAMAÑO CENSAL
+        # ========================================================
+    
+        for rep, rep_data in trajectory.groupby("rep"):
+    
+            rep_data = rep_data.sort_values(
+                "Generation"
+            )
+    
+            census_ax.plot(
+                rep_data["Generation"],
+                rep_data["census"],
+                linewidth=0.45,
+                alpha=0.08,
+                color="gray",
+            )
+    
+        # Intervalo central del 95%.
+        census_ax.fill_between(
+            census_summary["Generation"],
+            census_summary["lower_95"],
+            census_summary["upper_95"],
+            color="lightgray",
+            alpha=0.45,
+            linewidth=0,
+            label="95% interval",
+        )
+    
+        # Mediana de las 100 réplicas.
+        census_ax.plot(
+            census_summary["Generation"],
+            census_summary["median"],
+            linewidth=2.0,
+            color="black",
+            label="Median",
+        )
+    
+        census_ax.set_ylabel(
+            "Census size"
+        )
+    
+        census_ax.legend(
+            frameon=False,
+            loc="upper right",
+        )
+    
+    
+        # ========================================================
+        # PANEL 2: Ne POR HETEROCIGOSIDAD NEUTRAL
+        # ========================================================
+    
+        for rep, rep_data in trajectory.groupby("rep"):
+    
+            rep_data = rep_data.sort_values(
+                "Generation"
+            )
+    
+            neh_ax.plot(
+                rep_data["Generation"],
+                rep_data["Ne_H"],
+                linewidth=0.45,
+                alpha=0.08,
+                color="gray",
+            )
+    
+        # Intervalo central del 95%.
+        neh_ax.fill_between(
+            neh_summary["Generation"],
+            neh_summary["lower_95"],
+            neh_summary["upper_95"],
+            color="lightgray",
+            alpha=0.45,
+            linewidth=0,
+            label="95% interval",
+        )
+    
+        # Mediana.
+        neh_ax.plot(
+            neh_summary["Generation"],
+            neh_summary["median"],
+            linewidth=2.0,
+            color="black",
+            label="Median",
+        )
+    
+        neh_ax.set_ylabel(
+            r"$N_e$ from neutral heterozygosity"
+        )
+    
+        neh_ax.legend(
+            frameon=False,
+            loc="upper right",
+        )
+    
+    
+        # ========================================================
+        # PANEL 3: Ne POR TASA DE COALESCENCIA
+        # ========================================================
+    
+        for rep, rep_data in coal_pop.groupby("rep"):
+    
+            rep_data = rep_data.sort_values(
+                "generation_slim"
+            )
+    
+            coal_ax.step(
+                rep_data["generation_slim"],
+                rep_data["Ne_coal"],
+                where="post",
+                linewidth=0.45,
+                alpha=0.08,
+                color="gray",
+            )
+    
+        # Intervalo central del 95%.
+        coal_ax.fill_between(
+            coal_summary["generation_slim"],
+            coal_summary["lower_95"],
+            coal_summary["upper_95"],
+            step="post",
+            color="lightgray",
+            alpha=0.45,
+            linewidth=0,
+            label="95% interval",
+        )
+    
+        # Mediana en escalones, dado que cada tasa se estima
+        # como constante dentro de un bin temporal de 50 generaciones.
+        coal_ax.step(
+            coal_summary["generation_slim"],
+            coal_summary["median"],
+            where="post",
+            linewidth=2.4,
+            color="black",
+            label="Median",
+        )
+    
+        coal_ax.set_ylabel(
+            r"$N_e$ from pair coalescence"
+        )
+    
+        coal_ax.set_xlabel(
+            "SLiM generation"
+        )
+    
+        coal_ax.legend(
+            frameon=False,
+            loc="upper right",
+        )
+    
+    
+        # ========================================================
+        # ELEMENTOS COMUNES A LOS TRES PANELES
+        # ========================================================
+    
+        for axis in axes:
+    
+            axis.axvline(
+                SPLIT_GEN,
+                linestyle="--",
+                linewidth=1.7,
+                color="red",
+            )
+    
+            axis.set_xlim(
+                0,
+                GEN_FINAL,
+            )
+    
+            axis.spines["top"].set_visible(False)
+            axis.spines["right"].set_visible(False)
+    
+            axis.tick_params(
+                direction="out",
+            )
+    
+        # --------------------------------------------------------
+        # Etiquetas de fase ancestral y descendiente
+        # --------------------------------------------------------
+    
+        census_ax.text(
+            0.10,
+            0.92,
+            "p1 ancestral",
+            transform=census_ax.transAxes,
+            ha="center",
+            va="top",
+        )
+    
+        census_ax.text(
+            0.68,
+            0.92,
+            descendant,
+            transform=census_ax.transAxes,
+            ha="center",
+            va="top",
+        )
+    
+    
+        # ========================================================
+        # TÍTULO GENERAL
+        # ========================================================
+    
+        fig.suptitle(
+            (
+                f"tesis1 — {descendant}: census, "
+                r"$N_e$ from neutral heterozygosity, "
+                r"and $N_e$ from pair coalescence"
+            ),
+            y=0.995,
+            fontsize=15,
+        )
+    
+        fig.align_ylabels(axes)
+    
+        # Usamos subplots_adjust en lugar de combinar
+        # tight_layout() con suptitle, evitando advertencias.
+        fig.subplots_adjust(
+            top=0.94,
+            bottom=0.08,
+            left=0.11,
+            right=0.97,
+            hspace=0.08,
+        )
+    
+    
+        # ========================================================
+        # GUARDAR PNG Y PDF
+        # ========================================================
+    
+        png_file = (
+            OUT_DIR
+            / f"{descendant}_tesis1_three_Ne_panels.png"
+        )
+    
+        pdf_file = (
+            OUT_DIR
+            / f"{descendant}_tesis1_three_Ne_panels.pdf"
+        )
+    
+        fig.savefig(
+            png_file,
+            dpi=300,
+            bbox_inches="tight",
+        )
+    
+        fig.savefig(
+            pdf_file,
+            bbox_inches="tight",
+        )
+    
+        plt.close(fig)
+    
+        print(f"Wrote: {png_file}")
+        print(f"Wrote: {pdf_file}")
+    
+    
+    print("\nFinished successfully.")
