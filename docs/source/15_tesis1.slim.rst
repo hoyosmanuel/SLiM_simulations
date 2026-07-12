@@ -2075,3 +2075,136 @@ Simulation
   		countTEsInPop(p4, "p4");
   	}
   }
+
+
+
+2) Lanzar la simulacion con las 50 réplicas
+--------------------------------------------
+
+.. code-block:: bash
+
+  run_tesis1.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=tesis1
+    #SBATCH --output=tesis1_output/logs/tesis1_%A_%a.out
+    #SBATCH --error=tesis1_output/logs/tesis1_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%20
+    #SBATCH --time=24:00:00
+    #SBATCH --mem=16G
+    
+    export PATH=/lustre/work/mhoyosro/software/SLiM-master/build:${PATH}
+    
+    set -euo pipefail
+    
+    BASE=/lustre/scratch/mhoyosro/project1/SLIM
+    OUT=${BASE}/tesis1_output
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    mkdir -p "${OUT}/logs" "${OUT}/trees"
+    cd "${BASE}"
+    
+    # A deterministic, replicate-specific seed makes reruns reproducible.
+    SEED=$((410000 + REP))
+    
+    slim -s "${SEED}" -d "rep=${REP}" "${BASE}/tesis1.slim"
+
+
+3) Pasar el output a tablas
+---------------------------
+
+.. code-block:: bash
+
+  nano to_csv.py
+
+.. code-block:: bash
+
+    from pathlib import Path
+    import re
+    import csv
+    import sys
+    
+    LOG_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/logs")
+    OUT_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/analisis")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    pattern = re.compile(
+        r"Generation\s+(\d+),\s+"
+        r"([^,]+),\s+"
+        r"tag\s+(\d+),\s+"
+        r"originTick\s+(-?\d+),\s+"
+        r"disabledTick\s+(-?\d+),\s+"
+        r"[^,\s]+\s+(-?\d+),\s+"
+        r"carrier_frequency\s+([0-9.eE+-]+),\s+"
+        r"active_copies\s+(\d+),\s+"
+        r"disabled_copies\s+(\d+),\s+"
+        r"active\s+([0-9.eE+-]+)%,\s+"
+        r"disabled\s+([0-9.eE+-]+)%"
+    )
+    
+    out_files = sorted(
+        LOG_DIR.glob("tesis1_*.out"),
+        key=lambda p: int(re.search(r"_(\d+)\.out$", p.name).group(1))
+    )
+    
+    idx = int(sys.argv[1]) - 1
+    out_file = out_files[idx]
+    out_csv = OUT_DIR / f"{out_file.stem}.csv"
+    
+    header = [
+        "Generation",
+        "TE_Type",
+        "TAG",
+        "ORIGIN_TICK",
+        "DISABLED_TICK",
+        "FIXATION_TICK",
+        "CARRIER_FREQ",
+        "ACTIVE_COPIES",
+        "DISABLED_COPIES",
+        "ACTIVE_PERCENT",
+        "DISABLED_PERCENT",
+        "SourceFile",
+    ]
+    
+    print(f"Parsing {out_file.name}", flush=True)
+    
+    n = 0
+    
+    with open(out_file, "r") as fh, open(out_csv, "w", newline="") as outfh:
+        writer = csv.DictWriter(outfh, fieldnames=header)
+        writer.writeheader()
+    
+        for line in fh:
+            m = pattern.search(line)
+            if not m:
+                continue
+    
+            writer.writerow({
+                "Generation": int(m.group(1)),
+                "TE_Type": m.group(2),
+                "TAG": int(m.group(3)),
+                "ORIGIN_TICK": int(m.group(4)),
+                "DISABLED_TICK": int(m.group(5)),
+                "FIXATION_TICK": int(m.group(6)),
+                "CARRIER_FREQ": float(m.group(7)),
+                "ACTIVE_COPIES": int(m.group(8)),
+                "DISABLED_COPIES": int(m.group(9)),
+                "ACTIVE_PERCENT": float(m.group(10)),
+                "DISABLED_PERCENT": float(m.group(11)),
+                "SourceFile": out_file.name,
+            })
+    
+            n += 1
+    
+    print(f"saved {out_csv} with {n} rows", flush=True)
+    
+    if n == 0:
+        print(f"WARNING: no TE rows found in {out_file.name}", flush=True)
+    
+    print("Done.", flush=True)
