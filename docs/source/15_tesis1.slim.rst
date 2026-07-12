@@ -2442,7 +2442,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         count_files = list(
             COUNTS_DIR.glob(
-                f"tesis1_*_{rep_id}_highfreq_generation_counts.csv"
+                f"tesis1_{rep_id}_highfreq_generation_counts.csv"
             )
         )
     
@@ -2504,6 +2504,12 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     print("Done.")
 
 
+7) Lanzar el mezclador
+----------------------
+
+.. code-block:: python 
+
+    python3 merger.py
 
 
 
