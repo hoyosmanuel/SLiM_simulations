@@ -3169,9 +3169,11 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: python 
 
-    nano extract_pair_coalescence_tesis1.py
+    nano extract_pair_coalescence_tesis1_one_rep.py
 
 .. code-block:: python
+
+#!/usr/bin/env python3
 
     from pathlib import Path
     import csv
@@ -3194,14 +3196,20 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     OUT_DIR = BASE / "pair_coalescence_Ne_50gen"
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     
-    # Generación final de tesis1.slim.
+    # La simulación tesis1.slim termina en la generación 5000.
     GEN_FINAL = 5000
     
-    # Queremos exactamente los mismos bins temporales usados
-    # para representar el Ne por heterocigosidad.
+    # Las tasas coalescentes se estimarán en intervalos temporales
+    # de 50 generaciones, igual que los bins usados para resumir
+    # el perfil de Ne basado en heterocigosidad.
     BIN_SIZE = 50
     
-    # Correspondencia entre población biológica e ID de tskit.
+    # Correspondencia esperada entre las poblaciones de SLiM
+    # y sus IDs en el tree sequence.
+    #
+    # p1 tiene normalmente population_id = 1, pero no posee
+    # muestras al final porque se extingue después del split.
+    # Por eso solo calculamos las tasas usando p2, p3 y p4.
     POPULATION_IDS = {
         "p2": 2,
         "p3": 3,
@@ -3216,13 +3224,28 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     if len(sys.argv) != 2:
         raise SystemExit(
             "Uso:\n"
-            "python3 extract_pair_coalescence_tesis1_one_rep.py <rep>\n"
+            "  python3 extract_pair_coalescence_tesis1_one_rep.py <rep>\n"
             "\n"
             "Ejemplo:\n"
-            "python3 extract_pair_coalescence_tesis1_one_rep.py 1"
+            "  python3 extract_pair_coalescence_tesis1_one_rep.py 1"
         )
     
-    rep = int(sys.argv[1])
+    try:
+        rep = int(sys.argv[1])
+    except ValueError as exc:
+        raise SystemExit(
+            "El número de réplica debe ser un entero."
+        ) from exc
+    
+    if rep < 1:
+        raise SystemExit(
+            "El número de réplica debe ser mayor o igual a 1."
+        )
+    
+    
+    # ============================================================
+    # DEFINIR ARCHIVOS DE ENTRADA Y SALIDA
+    # ============================================================
     
     tree_file = (
         TREE_DIR
@@ -3234,9 +3257,16 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         / f"rep{rep}_pair_coalescence_Ne_50gen.csv"
     )
     
-    if not tree_file.exists():
+    if not tree_file.is_file():
         raise FileNotFoundError(
-            f"No existe el tree sequence:\n{tree_file}"
+            "No existe el tree sequence esperado:\n"
+            f"{tree_file}"
+        )
+    
+    if tree_file.stat().st_size == 0:
+        raise RuntimeError(
+            "El tree sequence está vacío:\n"
+            f"{tree_file}"
         )
     
     
@@ -3246,26 +3276,67 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
     ts = tskit.load(tree_file)
     
-    print(f"Replica: {rep}")
+    print("=" * 70)
+    print(f"Simulación: tesis1")
+    print(f"Réplica: {rep}")
     print(f"Tree sequence: {tree_file}")
     print(f"Sequence length: {ts.sequence_length}")
-    print(f"Trees: {ts.num_trees}")
-    print(f"Samples: {ts.num_samples}")
+    print(f"Number of trees: {ts.num_trees}")
+    print(f"Number of samples: {ts.num_samples}")
+    print(f"Number of populations: {ts.num_populations}")
+    print(f"Maximum root time: {ts.max_root_time}")
+    print("=" * 70)
+    
+    if ts.num_samples < 2:
+        raise RuntimeError(
+            "El tree sequence contiene menos de dos haplotipos."
+        )
+    
+    if ts.max_root_time < GEN_FINAL:
+        print(
+            "ADVERTENCIA: max_root_time es menor que GEN_FINAL. "
+            "Esto puede indicar que la genealogía no alcanza toda "
+            "la historia simulada."
+        )
+    
+    
+    # ============================================================
+    # REVISAR LAS POBLACIONES REGISTRADAS
+    # ============================================================
+    
+    print("\nPoblaciones registradas:")
+    
+    for population_id in range(ts.num_populations):
+    
+        metadata = ts.population(population_id).metadata
+    
+        population_samples = [
+            node_id
+            for node_id in ts.samples()
+            if ts.node(node_id).population == population_id
+        ]
+    
+        print(
+            f"  population_id={population_id}, "
+            f"n_haplotypes={len(population_samples)}, "
+            f"metadata={metadata}"
+        )
     
     
     # ============================================================
     # DEFINIR VENTANAS TEMPORALES
     # ============================================================
     
-    # tskit mide el tiempo hacia atrás desde el muestreo:
+    # tskit mide el tiempo hacia atrás desde el momento de muestreo:
     #
     # 0–50       generaciones atrás
     # 50–100     generaciones atrás
     # ...
     # 4950–5000  generaciones atrás
     #
-    # pair_coalescence_rates() requiere que la última frontera
-    # temporal sea infinito.
+    # La frontera adicional np.inf es necesaria para que
+    # pair_coalescence_rates() cubra toda la distribución
+    # temporal de las coalescencias.
     time_windows = np.concatenate(
         [
             np.arange(
@@ -3278,6 +3349,13 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         ]
     )
     
+    expected_intervals = len(time_windows) - 1
+    
+    print(
+        f"\nTemporal bins: {expected_intervals - 1} finite bins "
+        f"of {BIN_SIZE} generations plus one infinite interval."
+    )
+    
     
     # ============================================================
     # EXTRAER HAPLOTIPOS POR POBLACIÓN
@@ -3286,6 +3364,12 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     samples_by_population = {}
     
     for population_name, population_id in POPULATION_IDS.items():
+    
+        if population_id >= ts.num_populations:
+            raise RuntimeError(
+                f"El population_id {population_id}, esperado para "
+                f"{population_name}, no existe en el tree sequence."
+            )
     
         samples = np.array(
             [
@@ -3298,8 +3382,8 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         if len(samples) < 2:
             raise RuntimeError(
-                f"{population_name}, ID {population_id}, "
-                f"solo tiene {len(samples)} haplotipos."
+                f"{population_name}, population_id={population_id}, "
+                f"solo contiene {len(samples)} haplotipos."
             )
     
         samples_by_population[population_name] = samples
@@ -3307,7 +3391,8 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
         print(
             f"{population_name}: "
             f"population_id={population_id}, "
-            f"haplotypes={len(samples)}"
+            f"n_haplotypes={len(samples)}, "
+            f"n_diploid_equivalents={len(samples) / 2:.1f}"
         )
     
     
@@ -3321,6 +3406,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         writer.writerow(
             [
+                "simulation",
                 "rep",
                 "population",
                 "population_id",
@@ -3336,70 +3422,97 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
         for population_name, population_id in POPULATION_IDS.items():
     
+            print(
+                f"\nCalculando pair_coalescence_rates() "
+                f"para {population_name}..."
+            )
+    
             samples = samples_by_population[population_name]
     
-            # sample_sets=[samples]:
-            # define un único conjunto de haplotipos.
+            # sample_sets=[samples]
+            # ----------------------
+            # Define un único conjunto formado por todos los
+            # haplotipos muestreados de la población.
             #
-            # indexes=[(0, 0)]:
-            # solicita la tasa de coalescencia entre pares
-            # tomados dentro de ese mismo conjunto.
+            # indexes=[(0, 0)]
+            # ----------------
+            # Solicita la tasa de coalescencia entre pares de
+            # haplotipos pertenecientes a ese mismo conjunto.
+            #
+            # time_windows
+            # ------------
+            # Divide la historia en bins de 50 generaciones.
             rates = ts.pair_coalescence_rates(
                 sample_sets=[samples],
                 indexes=[(0, 0)],
                 time_windows=time_windows,
             )
     
-            # Convertimos la salida a un vector simple:
-            # una tasa por intervalo temporal.
-            rates = np.asarray(rates, dtype=float).reshape(-1)
-    
-            expected_intervals = len(time_windows) - 1
+            # La salida puede tener dimensiones adicionales.
+            # Se aplana para obtener una tasa por intervalo.
+            rates = np.asarray(
+                rates,
+                dtype=float,
+            ).reshape(-1)
     
             if len(rates) != expected_intervals:
                 raise RuntimeError(
                     f"Número inesperado de tasas para {population_name}: "
-                    f"{len(rates)}; se esperaban {expected_intervals}."
+                    f"{len(rates)}. Se esperaban {expected_intervals}."
                 )
+    
+            valid_bins = 0
+            nan_bins = 0
     
             for index, rate in enumerate(rates):
     
-                time_left = time_windows[index]
-                time_right = time_windows[index + 1]
+                time_left = float(time_windows[index])
+                time_right = float(time_windows[index + 1])
     
                 # El último intervalo termina en infinito.
-                # No puede asociarse a una generación SLiM finita,
-                # así que no se guarda en la gráfica.
+                # No puede convertirse en una generación SLiM
+                # finita y por eso no se escribe.
                 if not np.isfinite(time_right):
                     continue
     
-                time_mid = (time_left + time_right) / 2.0
+                time_mid = (
+                    time_left + time_right
+                ) / 2.0
     
-                # Conversión:
-                #
                 # tskit:
-                #   0 = presente, generación 5000
+                #   tiempo 0 = generación final de muestreo
                 #
                 # SLiM:
-                #   5000 = presente
+                #   presente = generación 5000
                 #
-                # Por tanto:
-                generation_slim = GEN_FINAL - time_mid
+                # Conversión:
+                #
+                # generación SLiM = 5000 - generaciones atrás
+                generation_slim = (
+                    GEN_FINAL - time_mid
+                )
     
-                # En una población diploide:
+                # Para una población diploide panmíctica:
                 #
-                # tasa de coalescencia = 1 / (2 Ne)
+                # lambda(t) = 1 / (2 Ne)
                 #
-                # entonces:
+                # por tanto:
                 #
-                # Ne = 1 / (2 × tasa)
-                if np.isfinite(rate) and rate > 0:
+                # Ne = 1 / (2 lambda)
+                #
+                # En presencia de estructura poblacional y migración,
+                # esta cantidad debe interpretarse estrictamente como
+                # IICR o Ne coalescente aparente.
+                if np.isfinite(rate) and rate > 0.0:
                     ne_coal = 1.0 / (2.0 * rate)
+                    valid_bins += 1
                 else:
                     ne_coal = np.nan
+                    nan_bins += 1
     
                 writer.writerow(
                     [
+                        "tesis1",
                         rep,
                         population_name,
                         population_id,
@@ -3413,7 +3526,17 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
                     ]
                 )
     
+            print(
+                f"{population_name}: "
+                f"valid finite bins={valid_bins}, "
+                f"undefined bins={nan_bins}"
+            )
+    
+    
+    print("\nAnálisis terminado.")
     print(f"Wrote: {out_file}")
+
+
 
 
 Crear el lanzador
@@ -3425,21 +3548,21 @@ Crear el lanzador
 .. code-block:: bash
 
     #!/bin/bash
-    #SBATCH --job-name=CoTES1
-    #SBATCH --output=logs/coalT1_%A_%a.out
-    #SBATCH --error=logs/coalT1_%A_%a.err
+    #SBATCH --job-name=coalTesis1
+    #SBATCH --output=logs/coalTesis1_%A_%a.out
+    #SBATCH --error=logs/coalTesis1_%A_%a.err
     #SBATCH --partition=nocona
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
     #SBATCH --cpus-per-task=1
     #SBATCH --array=1-100%10
-    #SBATCH --time=02:00:00
+    #SBATCH --time=04:00:00
     
     set -euo pipefail
     
     BASE="/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
     
-    cd "${BASE}" || exit 1
+    cd "$BASE" || exit 1
     
     mkdir -p logs
     mkdir -p pair_coalescence_Ne_50gen
@@ -3449,7 +3572,7 @@ Crear el lanzador
     
     REP="${SLURM_ARRAY_TASK_ID}"
     
-    python3 extract_pair_coalescence_tesis1.py "${REP}"
+    python3 extract_pair_coalescence_tesis1_one_rep.py "$REP"
     
 Lanzar:
 
