@@ -2512,5 +2512,645 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     python3 merger.py
 
 
+8) Calcular las frecuencias altas y dibujar
+--------------------------------------------
+
+.. code-block:: python 
+
+    nano plotter.py
+
+.. code-block:: python 
+
+    # ===============================================================================
+    # MAKE TRANSPARENT PLOTS ONLY - tesis1
+    # Separate TE panels with same Y scale + min-max whisker band
+    # ===============================================================================
+    
+    import pandas as pd
+    import numpy as np
+    import matplotlib.pyplot as plt
+    
+    from pathlib import Path
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    import re
+    
+    # ===============================================================================
+    # PATHS
+    # ===============================================================================
+    
+    BASE_DIR = Path("/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output")
+    MERGED_DIR = BASE_DIR / "merged_with_highfreq_TE_counts"
+    
+    PLOT_DIR = (
+        MERGED_DIR /
+        "combined_panels_highfreq_TEs_separate_TE_panels"
+    )
+    
+    PLOT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    # ===============================================================================
+    # SETTINGS
+    # ===============================================================================
+    
+    populations = ["p1", "p2", "p3", "p4"]
+    
+    NE_TYPE = "Ne_BOTH"
+    
+    BIN_SIZE = 50
+    SPLIT_GENERATION = 1046
+    
+    USE_LOG_TE = True
+    
+    TE_ORDER = ["DNA", "RNA", "LTR", "SINE"]
+    
+    TE_COLORS = {
+        "DNA": "#D8C9A3",
+        "RNA": "#4E79A7",
+        "LTR": "#76B7B2",
+        "SINE": "#B07AA1",
+    }
+    
+    freq_prefixes = [
+        "fixed",
+        "0p9_1p0",
+        "0p8_0p9",
+        "0p7_0p8"
+    ]
+    
+    plt.rcParams["savefig.transparent"] = True
+    plt.rcParams["figure.facecolor"] = "none"
+    plt.rcParams["axes.facecolor"] = "none"
+    
+    plt.rcParams.update({
+        "figure.dpi": 120,
+        "savefig.dpi": 600,
+        "font.size": 11,
+        "axes.labelsize": 12,
+        "axes.titlesize": 14,
+        "xtick.labelsize": 10,
+        "ytick.labelsize": 10,
+    })
+    
+    # ===============================================================================
+    # FUNCTIONS
+    # ===============================================================================
+    
+    def get_te_cols(pop):
+        return [
+            f"{prefix}_{te_class}_TEs_{pop}"
+            for prefix in freq_prefixes
+            for te_class in TE_ORDER
+        ]
+    
+    
+    def make_split_aligned_edges(max_generation):
+        left_edges = np.arange(SPLIT_GENERATION, 0, -BIN_SIZE)[::-1]
+        right_edges = np.arange(
+            SPLIT_GENERATION,
+            max_generation + BIN_SIZE + 1,
+            BIN_SIZE
+        )
+    
+        edges = np.unique(np.concatenate([left_edges, right_edges]))
+    
+        if edges[0] > 1:
+            edges = np.insert(edges, 0, 1)
+    
+        if edges[-1] < max_generation + 1:
+            edges = np.append(edges, max_generation + 1)
+    
+        return edges
+    
+    
+    def bin_dataframe_normal(df, census_col, ne_col, ratio_col):
+        df = df.copy()
+    
+        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+        df = df.dropna(subset=["Generation"])
+        df["Generation"] = df["Generation"].astype(int)
+    
+        df["Generation_bin"] = ((df["Generation"] - 1) // BIN_SIZE + 1) * BIN_SIZE
+    
+        return (
+            df.groupby("Generation_bin")
+            .agg({
+                census_col: "mean",
+                ne_col: "mean",
+                ratio_col: "mean",
+            })
+            .reset_index()
+            .rename(columns={"Generation_bin": "Generation"})
+            .sort_values("Generation")
+        )
+    
+    
+    def bin_dataframe_TE_split_aligned(df, te_cols, bin_edges):
+        df = df.copy()
+    
+        df["Generation"] = pd.to_numeric(df["Generation"], errors="coerce")
+        df = df.dropna(subset=["Generation"])
+        df["Generation"] = df["Generation"].astype(int)
+    
+        for c in te_cols:
+            if c not in df.columns:
+                df[c] = 0
+    
+        df["Generation_bin"] = pd.cut(
+            df["Generation"],
+            bins=bin_edges,
+            right=False,
+            labels=bin_edges[:-1]
+        )
+    
+        df = df.dropna(subset=["Generation_bin"])
+        df["Generation_bin"] = df["Generation_bin"].astype(float)
+    
+        binned = (
+            df.groupby("Generation_bin", observed=True)
+            .agg({c: "sum" for c in te_cols})
+            .reset_index()
+            .rename(columns={"Generation_bin": "Generation"})
+            .sort_values("Generation")
+        )
+    
+        # Center bins
+        binned["Generation"] = binned["Generation"] + (BIN_SIZE / 2)
+    
+        return binned
+    
+    
+    def sum_te_class(binned_te, pop, te_class):
+        cols = [
+            f"{prefix}_{te_class}_TEs_{pop}"
+            for prefix in freq_prefixes
+            if f"{prefix}_{te_class}_TEs_{pop}" in binned_te.columns
+        ]
+    
+        if len(cols) == 0:
+            return pd.Series(0, index=binned_te.index)
+    
+        return binned_te[cols].fillna(0).sum(axis=1)
+    
+    
+    def transform_te(y):
+        if USE_LOG_TE:
+            return np.log10(y + 1)
+        return y
+    
+    
+    # ===============================================================================
+    # LOAD FILES
+    # ===============================================================================
+    
+    plot_files = sorted(
+        MERGED_DIR.glob("tesis1_rep*_merged.txt"),
+        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+    )
+    
+    print(f"Files found for plotting: {len(plot_files)}")
+    
+    if len(plot_files) == 0:
+        raise FileNotFoundError(f"No merged files found in {MERGED_DIR}")
+    
+    # ===============================================================================
+    # GLOBAL BIN EDGES
+    # ===============================================================================
+    
+    GLOBAL_XMAX = 0
+    
+    for f in plot_files:
+        tmp = pd.read_csv(f, sep="\t", usecols=["Generation"])
+        GLOBAL_XMAX = max(GLOBAL_XMAX, tmp["Generation"].max())
+    
+    bin_edges = make_split_aligned_edges(GLOBAL_XMAX)
+    
+    print(f"GLOBAL_XMAX = {GLOBAL_XMAX}")
+    print(f"BIN_SIZE = {BIN_SIZE}")
+    print(f"SPLIT_GENERATION = {SPLIT_GENERATION}")
+    print(f"USE_LOG_TE = {USE_LOG_TE}")
+    
+    # ===============================================================================
+    # GLOBAL Y LIMITS
+    # ===============================================================================
+    
+    GLOBAL_CENSUS_YMAX = 0
+    GLOBAL_NE_YMAX = 0
+    GLOBAL_RATIO_YMAX = 0
+    GLOBAL_TE_YMAX = 0
+    
+    for f in plot_files:
+    
+        all_columns = pd.read_csv(f, sep="\t", nrows=0).columns.tolist()
+    
+        for pop in populations:
+    
+            census_col = f"Census_{pop}"
+            ne_col = f"{NE_TYPE}_{pop}"
+            ratio_col = f"Gyllenhaal_ratio_{pop}"
+            te_cols = get_te_cols(pop)
+    
+            usecols = [
+                c for c in ["Generation", census_col, ne_col, ratio_col] + te_cols
+                if c in all_columns
+            ]
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            binned_normal = bin_dataframe_normal(
+                df,
+                census_col,
+                ne_col,
+                ratio_col
+            )
+    
+            GLOBAL_CENSUS_YMAX = max(
+                GLOBAL_CENSUS_YMAX,
+                binned_normal[census_col].max()
+            )
+    
+            GLOBAL_NE_YMAX = max(
+                GLOBAL_NE_YMAX,
+                binned_normal[ne_col].max()
+            )
+    
+            GLOBAL_RATIO_YMAX = max(
+                GLOBAL_RATIO_YMAX,
+                binned_normal[ratio_col].max()
+            )
+    
+            binned_te = bin_dataframe_TE_split_aligned(
+                df,
+                te_cols,
+                bin_edges
+            ).set_index("Generation")
+    
+            for te_class in TE_ORDER:
+                vals = sum_te_class(binned_te, pop, te_class)
+                vals = transform_te(vals.values)
+    
+                if len(vals) > 0:
+                    GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX, np.nanmax(vals))
+    
+    GLOBAL_CENSUS_YMAX *= 1.05
+    GLOBAL_NE_YMAX *= 1.05
+    GLOBAL_RATIO_YMAX *= 1.05
+    GLOBAL_TE_YMAX = max(GLOBAL_TE_YMAX * 1.20, 1)
+    
+    print(f"GLOBAL_CENSUS_YMAX = {GLOBAL_CENSUS_YMAX}")
+    print(f"GLOBAL_NE_YMAX = {GLOBAL_NE_YMAX}")
+    print(f"GLOBAL_TE_YMAX = {GLOBAL_TE_YMAX}")
+    print(f"GLOBAL_RATIO_YMAX = {GLOBAL_RATIO_YMAX}")
+    
+    # ===============================================================================
+    # PLOT ONE FIGURE PER POPULATION
+    # ===============================================================================
+    
+    for pop in populations:
+    
+        print(f"Plotting {pop}")
+    
+        census_col = f"Census_{pop}"
+        ne_col = f"{NE_TYPE}_{pop}"
+        ratio_col = f"Gyllenhaal_ratio_{pop}"
+        te_cols = get_te_cols(pop)
+    
+        fig, axes = plt.subplots(
+            7,
+            1,
+            figsize=(18, 20),
+            sharex=True,
+            constrained_layout=True,
+            facecolor="none"
+        )
+    
+        ax0 = axes[0]
+        ax1 = axes[1]
+        te_axes = {
+            "DNA": axes[2],
+            "RNA": axes[3],
+            "LTR": axes[4],
+            "SINE": axes[5],
+        }
+        ax6 = axes[6]
+    
+        fig.patch.set_alpha(0)
+    
+        all_census = []
+        all_ne = []
+        all_ratio = []
+    
+        all_te_by_rep = []
+    
+        for f in plot_files:
+    
+            all_columns = pd.read_csv(f, sep="\t", nrows=0).columns.tolist()
+    
+            usecols = [
+                c for c in ["Generation", census_col, ne_col, ratio_col] + te_cols
+                if c in all_columns
+            ]
+    
+            df = pd.read_csv(f, sep="\t", usecols=usecols)
+    
+            # -----------------------------------------------------------------------
+            # Census, Ne, ratio
+            # -----------------------------------------------------------------------
+    
+            binned_normal = bin_dataframe_normal(
+                df,
+                census_col,
+                ne_col,
+                ratio_col
+            ).set_index("Generation")
+    
+            census_vals = binned_normal[census_col].replace(0, np.nan)
+            ne_vals = binned_normal[ne_col].replace(0, np.nan)
+            ratio_vals = binned_normal[ratio_col].replace(0, np.nan)
+    
+            all_census.append(census_vals)
+            all_ne.append(ne_vals)
+            all_ratio.append(ratio_vals)
+    
+            # -----------------------------------------------------------------------
+            # TE panels
+            # -----------------------------------------------------------------------
+    
+            binned_te = bin_dataframe_TE_split_aligned(
+                df,
+                te_cols,
+                bin_edges
+            ).set_index("Generation")
+    
+            te_df = pd.DataFrame(index=binned_te.index)
+    
+            for te_class in TE_ORDER:
+                te_df[te_class] = sum_te_class(binned_te, pop, te_class)
+    
+            all_te_by_rep.append(te_df)
+    
+        # ===========================================================================
+        # Census, Ne, ratio means and min-max bands
+        # ===========================================================================
+    
+        census_mat = pd.concat(all_census, axis=1).sort_index()
+        ne_mat = pd.concat(all_ne, axis=1).sort_index()
+        ratio_mat = pd.concat(all_ratio, axis=1).sort_index()
+    
+        mean_census = census_mat.mean(axis=1, skipna=True)
+        min_census = census_mat.min(axis=1, skipna=True)
+        max_census = census_mat.max(axis=1, skipna=True)
+    
+        mean_ne = ne_mat.mean(axis=1, skipna=True)
+        min_ne = ne_mat.min(axis=1, skipna=True)
+        max_ne = ne_mat.max(axis=1, skipna=True)
+    
+        mean_ratio = ratio_mat.mean(axis=1, skipna=True)
+        min_ratio = ratio_mat.min(axis=1, skipna=True)
+        max_ratio = ratio_mat.max(axis=1, skipna=True)
+    
+        ax0.fill_between(
+            mean_census.index,
+            min_census,
+            max_census,
+            color="0.75",
+            alpha=0.35,
+            linewidth=0
+        )
+        ax0.plot(mean_census.index, mean_census, color="black", linewidth=2)
+    
+        ax1.fill_between(
+            mean_ne.index,
+            min_ne,
+            max_ne,
+            color="0.75",
+            alpha=0.35,
+            linewidth=0
+        )
+        ax1.plot(mean_ne.index, mean_ne, color="black", linewidth=2)
+    
+        ax6.fill_between(
+            mean_ratio.index,
+            min_ratio,
+            max_ratio,
+            color="0.75",
+            alpha=0.35,
+            linewidth=0
+        )
+        ax6.plot(mean_ratio.index, mean_ratio, color="black", linewidth=2)
+    
+        # ===========================================================================
+        # TE panels: mean bars + min-max whiskers
+        # ===========================================================================
+    
+        te_stack = pd.concat(
+            all_te_by_rep,
+            keys=range(len(all_te_by_rep)),
+            names=["replicate", "Generation"]
+        )
+    
+        for te_class in TE_ORDER:
+    
+            ax = te_axes[te_class]
+    
+            te_wide = (
+                te_stack[te_class]
+                .unstack(level="replicate")
+                .sort_index()
+            )
+    
+            te_mean = te_wide.mean(axis=1, skipna=True)
+            te_min = te_wide.min(axis=1, skipna=True)
+            te_max = te_wide.max(axis=1, skipna=True)
+    
+            te_mean_plot = transform_te(te_mean.values)
+            te_min_plot = transform_te(te_min.values)
+            te_max_plot = transform_te(te_max.values)
+    
+            x = te_mean.index.values
+    
+            # Min-max band
+            ax.fill_between(
+                x,
+                te_min_plot,
+                te_max_plot,
+                color=TE_COLORS[te_class],
+                alpha=0.20,
+                linewidth=0
+            )
+    
+            # Mean histogram
+            ax.bar(
+                x,
+                te_mean_plot,
+                width=BIN_SIZE * 0.85,
+                align="center",
+                color=TE_COLORS[te_class],
+                alpha=0.95,
+                linewidth=0.15,
+                edgecolor="black"
+            )
+    
+        # ===========================================================================
+        # Split line, labels, scales
+        # ===========================================================================
+    
+        for ax in axes:
+    
+            ax.axvline(
+                SPLIT_GENERATION,
+                color="black",
+                linestyle="--",
+                linewidth=1,
+                alpha=0.8
+            )
+    
+            ax.set_facecolor("none")
+            ax.patch.set_alpha(0)
+    
+            ax.set_xlim(GLOBAL_XMAX, 0)
+    
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+    
+            ax.grid(
+                axis="y",
+                color="0.85",
+                linewidth=0.7,
+                alpha=0.5
+            )
+    
+        ax0.set_ylabel("Census")
+        ax1.set_ylabel(r"$N_e$")
+    
+        for te_class in TE_ORDER:
+            te_axes[te_class].set_ylabel(te_class)
+    
+        if USE_LOG_TE:
+            axes[4].set_ylabel("LTR\nlog10(events + 1)")
+        else:
+            axes[4].set_ylabel("LTR\nevents")
+    
+        ax6.set_ylabel("Gyllenhaal ratio")
+        ax6.set_xlabel("Generation")
+    
+        ax0.set_title(
+            f"{pop}: Census, {NE_TYPE}, TE-class high-frequency events, and Gyllenhaal ratio "
+            f"({BIN_SIZE}-generation bins; same TE Y-scale)"
+        )
+    
+        ax0.set_ylim(0, GLOBAL_CENSUS_YMAX)
+        ax1.set_ylim(0, GLOBAL_NE_YMAX)
+        ax6.set_ylim(0, GLOBAL_RATIO_YMAX)
+    
+        for te_class in TE_ORDER:
+            te_axes[te_class].set_ylim(0, GLOBAL_TE_YMAX)
+    
+        for ax in axes[:-1]:
+            ax.tick_params(axis="x", labelbottom=False)
+    
+        # ===========================================================================
+        # Legends
+        # ===========================================================================
+    
+        ax0.legend(
+            handles=[
+                Patch(facecolor="0.75", alpha=0.35, label="Min-max range"),
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Census {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        ax1.legend(
+            handles=[
+                Patch(facecolor="0.75", alpha=0.35, label="Min-max range"),
+                Line2D([0], [0], color="black", lw=2, label=f"Mean {NE_TYPE} {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        for te_class in TE_ORDER:
+            te_axes[te_class].legend(
+                handles=[
+                    Patch(
+                        facecolor=TE_COLORS[te_class],
+                        alpha=0.20,
+                        label="Min-max range"
+                    ),
+                    Patch(
+                        facecolor=TE_COLORS[te_class],
+                        alpha=0.95,
+                        label=f"Mean {te_class}"
+                    )
+                ],
+                frameon=False,
+                loc="upper left",
+                bbox_to_anchor=(1.01, 1.0)
+            )
+    
+        ax6.legend(
+            handles=[
+                Patch(facecolor="0.75", alpha=0.35, label="Min-max range"),
+                Line2D([0], [0], color="black", lw=2, label=f"Mean Gyllenhaal {pop}")
+            ],
+            frameon=False,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0)
+        )
+    
+        fig.patch.set_alpha(0)
+    
+        for ax in axes:
+            ax.patch.set_alpha(0)
+    
+        # ===========================================================================
+        # Save
+        # ===========================================================================
+    
+        suffix = "LOG" if USE_LOG_TE else "linear"
+    
+        png_file = (
+            PLOT_DIR /
+            f"{pop}_separate_TE_panels_binned{BIN_SIZE}_{suffix}_transparent.png"
+        )
+    
+        svg_file = (
+            PLOT_DIR /
+            f"{pop}_separate_TE_panels_binned{BIN_SIZE}_{suffix}_transparent.svg"
+        )
+    
+        pdf_file = (
+            PLOT_DIR /
+            f"{pop}_separate_TE_panels_binned{BIN_SIZE}_{suffix}_transparent.pdf"
+        )
+    
+        plt.savefig(
+            png_file,
+            bbox_inches="tight",
+            dpi=600,
+            transparent=True
+        )
+    
+        plt.savefig(
+            svg_file,
+            bbox_inches="tight",
+            transparent=True
+        )
+    
+        plt.savefig(
+            pdf_file,
+            bbox_inches="tight",
+            transparent=True
+        )
+    
+        plt.close()
+    
+        print(f"Saved {pop}")
+    
+    print("Done.")
 
 
