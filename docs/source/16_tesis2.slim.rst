@@ -2215,7 +2215,7 @@ Simulation
 
 .. code-block:: bash
 
-    run_to_csv.sh
+    nano run_to_csv.sh
 
 .. code-block:: bash
 
@@ -2374,7 +2374,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 .. code-block:: python 
 
     #!/bin/bash
-    #SBATCH --job-name=hiFqT1
+    #SBATCH --job-name=hiFqT2
     #SBATCH --output=logs/%x_%A_%a.out
     #SBATCH --error=logs/%x_%A_%a.err
     #SBATCH --partition=nocona
