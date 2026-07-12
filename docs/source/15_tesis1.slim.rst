@@ -2400,7 +2400,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: python 
 
-    nano run_highfreq_counts.sh
+    nano merger.py
 
 .. code-block:: python 
 
