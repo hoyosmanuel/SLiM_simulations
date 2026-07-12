@@ -2369,12 +2369,12 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: bash
 
-  run_highfreq_counts.sh
+  nano run_highfreq_counts.sh
 
 .. code-block:: python 
 
     #!/bin/bash
-    #SBATCH --job-name=hiFreq9
+    #SBATCH --job-name=hiFqT1
     #SBATCH --output=logs/%x_%A_%a.out
     #SBATCH --error=logs/%x_%A_%a.err
     #SBATCH --partition=nocona
