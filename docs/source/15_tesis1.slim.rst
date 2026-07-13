@@ -3173,7 +3173,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: python
 
-#!/usr/bin/env python3
+    #!/usr/bin/env python3
 
     from pathlib import Path
     import csv
