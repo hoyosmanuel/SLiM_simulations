@@ -628,4 +628,574 @@ Esto saca el Ne basado en heterocigocisidad de cada una de las réplicas de las 
   if __name__ == "__main__":
       main()
 
-  
+
+ 
+4. Calcular riqueza y Shannon funcionales
+-----------------------------------------
+
+.. code-block:: bash
+
+    #!/usr/bin/env python3
+    
+    from __future__ import annotations
+    
+    from pathlib import Path
+    import argparse
+    import re
+    
+    import numpy as np
+    import pandas as pd
+    
+    
+    # ============================================================
+    # CONFIGURACIÓN
+    # ============================================================
+    
+    BASE = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    DEFAULT_LOG_DIR = BASE / "logs"
+    
+    OUT_DIR = BASE / "functional_TE_diversity"
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    
+    TARGET_GENERATIONS = {1046, 5000}
+    TARGET_POPULATIONS = {"p2", "p3", "p4"}
+    
+    EXPECTED_REPLICATES = 100
+    
+    # Un linaje pertenece al moviloma funcional cuando al menos
+    # el 70% de sus copias continúan activas.
+    DEFAULT_ACTIVITY_THRESHOLD = 0.70
+    
+    
+    # ============================================================
+    # FORMATO ESPERADO DE LAS LÍNEAS
+    # ============================================================
+    
+    # Ejemplo:
+    #
+    # Generation 5000, DNA_TE_p2, tag 12, originTick 1,
+    # disabledTick -1, disabled75FixedTick -1,
+    # carrier_frequency 0.25000, active_copies 80,
+    # disabled_copies 10, active 88.89%, disabled 11.11%
+    #
+    # El nombre del campo FixedTick cambia entre las clases de TE.
+    # Por eso se captura de forma general, pero no se utiliza.
+    
+    TE_PATTERN = re.compile(
+        r"Generation\s+(?P<generation>\d+),\s+"
+        r"(?P<te_class>DNA_TE|RNA_TE|LTR_TE|SINE_TE)_"
+        r"(?P<population>p[1-4]),\s+"
+        r"tag\s+(?P<tag>-?\d+),\s+"
+        r"originTick\s+(?P<origin_tick>-?\d+),\s+"
+        r"disabledTick\s+(?P<disabled_tick>-?\d+),\s+"
+        r"(?P<fixed_field>[A-Za-z0-9_]+)\s+"
+        r"(?P<fixed_tick>-?\d+),\s+"
+        r"carrier_frequency\s+"
+        r"(?P<carrier_frequency>[0-9.eE+-]+),\s+"
+        r"active_copies\s+(?P<active_copies>\d+),\s+"
+        r"disabled_copies\s+(?P<disabled_copies>\d+),\s+"
+        r"active\s+(?P<active_percent>[0-9.eE+-]+)%,\s+"
+        r"disabled\s+(?P<disabled_percent>[0-9.eE+-]+)%"
+    )
+    
+    
+    # ============================================================
+    # FUNCIONES
+    # ============================================================
+    
+    def extract_rep(path: Path) -> int:
+        """
+        Reconoce números de réplica en nombres como:
+    
+        tesis1_rep1.out
+        tesis1_rep100.log
+        tesis1_123456_17.out
+        coalTesis1_123456_17.err
+        """
+    
+        rep_match = re.search(
+            r"rep(?:licate)?[_-]?(\d+)",
+            path.name,
+            flags=re.IGNORECASE,
+        )
+    
+        if rep_match is not None:
+            return int(rep_match.group(1))
+    
+        array_match = re.search(
+            r"[_-](\d+)\.(?:out|err|log|txt)$",
+            path.name,
+            flags=re.IGNORECASE,
+        )
+    
+        if array_match is not None:
+            return int(array_match.group(1))
+    
+        raise ValueError(
+            f"No pude identificar la réplica en {path.name}"
+        )
+    
+    
+    def shannon_index(abundances: np.ndarray) -> float:
+        """
+        Índice de Shannon usando logaritmo natural.
+    
+        Cada abundancia corresponde al número de copias activas
+        de un linaje funcional definido por clase de TE + tag.
+        """
+    
+        abundances = np.asarray(abundances, dtype=float)
+    
+        abundances = abundances[
+            np.isfinite(abundances)
+            & (abundances > 0)
+        ]
+    
+        total = abundances.sum()
+    
+        if total <= 0:
+            return 0.0
+    
+        proportions = abundances / total
+    
+        return float(
+            -np.sum(
+                proportions * np.log(proportions)
+            )
+        )
+    
+    
+    # ============================================================
+    # ARGUMENTOS
+    # ============================================================
+    
+    parser = argparse.ArgumentParser(
+        description=(
+            "Calcula riqueza y Shannon del moviloma funcional "
+            "de tesis1 en las generaciones 1046 y 5000."
+        )
+    )
+    
+    parser.add_argument(
+        "--log-dir",
+        type=Path,
+        default=DEFAULT_LOG_DIR,
+        help=(
+            "Carpeta con los archivos de salida de SLiM/SLURM. "
+            f"Por defecto: {DEFAULT_LOG_DIR}"
+        ),
+    )
+    
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=DEFAULT_ACTIVITY_THRESHOLD,
+        help=(
+            "Fracción activa mínima para conservar un linaje. "
+            "Por defecto: 0.70."
+        ),
+    )
+    
+    args = parser.parse_args()
+    
+    log_dir = args.log_dir
+    threshold = args.threshold
+    
+    if not log_dir.is_dir():
+        raise FileNotFoundError(
+            f"No existe la carpeta:\n{log_dir}"
+        )
+    
+    if not 0.0 <= threshold <= 1.0:
+        raise ValueError(
+            "El umbral debe estar entre 0 y 1."
+        )
+    
+    
+    # ============================================================
+    # LOCALIZAR ARCHIVOS
+    # ============================================================
+    
+    accepted_suffixes = {
+        ".out",
+        ".err",
+        ".log",
+        ".txt",
+    }
+    
+    candidate_files = [
+        path
+        for path in sorted(log_dir.iterdir())
+        if (
+            path.is_file()
+            and path.suffix.lower() in accepted_suffixes
+            and path.stat().st_size > 0
+        )
+    ]
+    
+    if not candidate_files:
+        raise FileNotFoundError(
+            f"No encontré archivos utilizables en:\n{log_dir}"
+        )
+    
+    print(f"Archivos candidatos: {len(candidate_files)}")
+    
+    
+    # ============================================================
+    # EXTRAER LOS REGISTROS
+    # ============================================================
+    
+    records: list[dict] = []
+    
+    for path in candidate_files:
+    
+        try:
+            rep = extract_rep(path)
+        except ValueError:
+            # Ignorar archivos auxiliares sin número de réplica.
+            continue
+    
+        n_matches = 0
+    
+        with path.open(
+            "r",
+            encoding="utf-8",
+            errors="replace",
+        ) as handle:
+    
+            for raw_line in handle:
+    
+                line = raw_line.strip()
+    
+                # Filtro rápido para no ejecutar la regex sobre
+                # todas las generaciones del archivo.
+                if not line.startswith("Generation "):
+                    continue
+    
+                if (
+                    not line.startswith("Generation 1046,")
+                    and not line.startswith("Generation 5000,")
+                ):
+                    continue
+    
+                match = TE_PATTERN.search(line)
+    
+                if match is None:
+                    continue
+    
+                values = match.groupdict()
+    
+                generation = int(values["generation"])
+                population = values["population"]
+    
+                if generation not in TARGET_GENERATIONS:
+                    continue
+    
+                if population not in TARGET_POPULATIONS:
+                    continue
+    
+                active_copies = int(
+                    values["active_copies"]
+                )
+    
+                disabled_copies = int(
+                    values["disabled_copies"]
+                )
+    
+                total_copies = (
+                    active_copies
+                    + disabled_copies
+                )
+    
+                if total_copies <= 0:
+                    continue
+    
+                active_fraction = (
+                    active_copies / total_copies
+                )
+    
+                records.append(
+                    {
+                        "rep": rep,
+                        "generation": generation,
+                        "population": population,
+                        "te_class": values["te_class"],
+                        "tag": int(values["tag"]),
+                        "origin_tick": int(
+                            values["origin_tick"]
+                        ),
+                        "carrier_frequency": float(
+                            values["carrier_frequency"]
+                        ),
+                        "active_copies": active_copies,
+                        "disabled_copies": disabled_copies,
+                        "total_copies": total_copies,
+                        "active_fraction": active_fraction,
+                        "functional": (
+                            active_fraction >= threshold
+                            and active_copies > 0
+                        ),
+                        "source_file": path.name,
+                    }
+                )
+    
+                n_matches += 1
+    
+        if n_matches > 0:
+            print(
+                f"{path.name}: {n_matches} registros"
+            )
+    
+    
+    if not records:
+        raise RuntimeError(
+            "No se encontraron registros compatibles.\n\n"
+            "Comprueba manualmente con:\n"
+            "grep -h -m 5 'Generation 1046,' logs/*"
+        )
+    
+    
+    # ============================================================
+    # TABLA MAESTRA DE LINAJES
+    # ============================================================
+    
+    lineages = pd.DataFrame(records)
+    
+    # Un linaje está definido por:
+    #
+    # réplica + generación + población + clase + tag
+    #
+    # Si la misma información aparece en .out y .err,
+    # se conserva una sola copia.
+    
+    lineage_key = [
+        "rep",
+        "generation",
+        "population",
+        "te_class",
+        "tag",
+    ]
+    
+    before_deduplication = len(lineages)
+    
+    lineages = (
+        lineages
+        .sort_values(lineage_key)
+        .drop_duplicates(
+            subset=lineage_key,
+            keep="first",
+        )
+        .reset_index(drop=True)
+    )
+    
+    duplicates_removed = (
+        before_deduplication
+        - len(lineages)
+    )
+    
+    print(
+        f"Duplicados eliminados: {duplicates_removed}"
+    )
+    
+    all_lineages_file = (
+        OUT_DIR
+        / "tesis1_TE_lineages_1046_5000.csv"
+    )
+    
+    lineages.to_csv(
+        all_lineages_file,
+        index=False,
+    )
+    
+    
+    # ============================================================
+    # MOVILOMA FUNCIONAL
+    # ============================================================
+    
+    functional = lineages[
+        lineages["functional"]
+    ].copy()
+    
+    functional_file = (
+        OUT_DIR
+        / "tesis1_functional_TE_lineages_threshold_0.70.csv"
+    )
+    
+    functional.to_csv(
+        functional_file,
+        index=False,
+    )
+    
+    
+    # ============================================================
+    # TODAS LAS COMBINACIONES ESPERADAS
+    # ============================================================
+    
+    # Creamos explícitamente las 600 combinaciones:
+    #
+    # 100 réplicas × 2 generaciones × 3 poblaciones
+    #
+    # Así, una población con cero linajes funcionales no
+    # desaparece del análisis: recibe riqueza=0 y Shannon=0.
+    
+    expected_groups = pd.MultiIndex.from_product(
+        [
+            range(1, EXPECTED_REPLICATES + 1),
+            sorted(TARGET_GENERATIONS),
+            sorted(TARGET_POPULATIONS),
+        ],
+        names=[
+            "rep",
+            "generation",
+            "population",
+        ],
+    ).to_frame(index=False)
+    
+    
+    # ============================================================
+    # RIQUEZA Y SHANNON
+    # ============================================================
+    
+    metric_rows: list[dict] = []
+    
+    for (
+        rep,
+        generation,
+        population,
+    ), group in functional.groupby(
+        [
+            "rep",
+            "generation",
+            "population",
+        ],
+        sort=True,
+    ):
+    
+        metric_rows.append(
+            {
+                "rep": int(rep),
+                "generation": int(generation),
+                "population": population,
+                "activity_threshold": threshold,
+    
+                # Cada fila del grupo corresponde a un linaje
+                # único definido por clase + tag.
+                "functional_richness": int(
+                    len(group)
+                ),
+    
+                # Shannon se calcula con copias activas,
+                # no con activas + desactivadas.
+                "functional_shannon": shannon_index(
+                    group["active_copies"].to_numpy(
+                        dtype=float
+                    )
+                ),
+    
+                "total_active_copies": int(
+                    group["active_copies"].sum()
+                ),
+    
+                "mean_active_fraction": float(
+                    group["active_fraction"].mean()
+                ),
+            }
+        )
+    
+    
+    metrics = pd.DataFrame(metric_rows)
+    
+    metrics = expected_groups.merge(
+        metrics,
+        on=[
+            "rep",
+            "generation",
+            "population",
+        ],
+        how="left",
+    )
+    
+    metrics["activity_threshold"] = (
+        metrics["activity_threshold"]
+        .fillna(threshold)
+    )
+    
+    metrics["functional_richness"] = (
+        metrics["functional_richness"]
+        .fillna(0)
+        .astype(int)
+    )
+    
+    metrics["functional_shannon"] = (
+        metrics["functional_shannon"]
+        .fillna(0.0)
+    )
+    
+    metrics["total_active_copies"] = (
+        metrics["total_active_copies"]
+        .fillna(0)
+        .astype(int)
+    )
+    
+    metrics["mean_active_fraction"] = (
+        metrics["mean_active_fraction"]
+        .fillna(0.0)
+    )
+    
+    metrics = metrics.sort_values(
+        [
+            "generation",
+            "population",
+            "rep",
+        ]
+    ).reset_index(drop=True)
+    
+    metrics_file = (
+        OUT_DIR
+        / "tesis1_functional_TE_diversity_metrics.csv"
+    )
+    
+    metrics.to_csv(
+        metrics_file,
+        index=False,
+    )
+    
+    
+    # ============================================================
+    # VALIDACIONES
+    # ============================================================
+    
+    observed_reps = set(
+        lineages["rep"].unique()
+    )
+    
+    expected_reps = set(
+        range(1, EXPECTED_REPLICATES + 1)
+    )
+    
+    missing_reps = sorted(
+        expected_reps - observed_reps
+    )
+    
+    print("\nRESUMEN")
+    print("=" * 70)
+    print(f"Linajes registrados: {len(lineages)}")
+    print(f"Linajes funcionales: {len(functional)}")
+    print(f"Filas de métricas: {len(metrics)}")
+    print("Filas esperadas: 600")
+    
+    if missing_reps:
+        print(
+            "ADVERTENCIA: no se encontraron datos de las réplicas:"
+        )
+        print(
+            ", ".join(map(str, missing_reps))
+        )
+    
+    print("\nWrote:")
+    print(all_lineages_file)
+    print(functional_file)
+    print(metrics_file)
