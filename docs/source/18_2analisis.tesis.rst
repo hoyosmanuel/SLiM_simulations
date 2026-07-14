@@ -1698,3 +1698,485 @@
   print(png_file)
   print(pdf_file)
   print(svg_file)
+
+
+5. mejor plot
+-------------
+
+.. code-block:: bash
+
+  nano plot_functional_TE_diversity_tesis1.py
+
+.. code-block:: bash
+
+
+  #!/usr/bin/env python3
+  
+  from pathlib import Path
+  
+  import numpy as np
+  import pandas as pd
+  import matplotlib.pyplot as plt
+  from matplotlib.patches import Patch
+  
+  
+  # ============================================================
+  # CONFIGURATION
+  # ============================================================
+  
+  BASE = Path(
+      "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+  )
+  
+  INPUT_FILE = (
+      BASE
+      / "functional_TE_diversity"
+      / "tesis1_functional_TE_diversity_metrics.csv"
+  )
+  
+  OUT_DIR = (
+      BASE
+      / "functional_TE_diversity"
+      / "permutation_results"
+  )
+  
+  OUT_DIR.mkdir(
+      parents=True,
+      exist_ok=True,
+  )
+  
+  GENERATIONS = (
+      1046,
+      5000,
+  )
+  
+  POPULATIONS = (
+      "p2",
+      "p3",
+      "p4",
+  )
+  
+  RANDOM_SEED = 20260714
+  
+  
+  # ============================================================
+  # PLOT APPEARANCE
+  # ============================================================
+  
+  # Generation 1046:
+  # transparent box with a black border.
+  GEN_1046_FACE = "none"
+  
+  # Generation 5000:
+  # light-gray box.
+  GEN_5000_FACE = "lightgray"
+  
+  BOX_EDGE_COLOR = "black"
+  MEDIAN_COLOR = "black"
+  
+  # Keep the replicate-point colors used previously.
+  POPULATION_POINT_COLORS = {
+      "p2": "tab:red",
+      "p3": "tab:purple",
+      "p4": "tab:brown",
+  }
+  
+  # Horizontal separation between generations within a population.
+  GENERATION_OFFSETS = {
+      1046: -0.18,
+      5000: 0.18,
+  }
+  
+  POPULATION_POSITIONS = {
+      "p2": 1.0,
+      "p3": 2.0,
+      "p4": 3.0,
+  }
+  
+  
+  # ============================================================
+  # READ AND VALIDATE DATA
+  # ============================================================
+  
+  if not INPUT_FILE.is_file():
+      raise FileNotFoundError(
+          f"Input file not found:\n{INPUT_FILE}"
+      )
+  
+  data = pd.read_csv(
+      INPUT_FILE
+  )
+  
+  required_columns = {
+      "rep",
+      "generation",
+      "population",
+      "functional_richness",
+      "functional_shannon",
+  }
+  
+  missing_columns = (
+      required_columns
+      - set(data.columns)
+  )
+  
+  if missing_columns:
+      raise ValueError(
+          "The following required columns are missing:\n"
+          + "\n".join(
+              sorted(missing_columns)
+          )
+      )
+  
+  data = data[
+      data["generation"].isin(GENERATIONS)
+      & data["population"].isin(POPULATIONS)
+  ].copy()
+  
+  if len(data) != 600:
+      raise RuntimeError(
+          f"The input table contains {len(data)} rows; "
+          "600 rows were expected "
+          "(100 replicates × 3 populations × 2 generations)."
+      )
+  
+  duplicated = data.duplicated(
+      subset=[
+          "rep",
+          "generation",
+          "population",
+      ]
+  )
+  
+  if duplicated.any():
+      raise RuntimeError(
+          "Duplicated replicate-generation-population rows "
+          "were detected in the input table."
+      )
+  
+  
+  # ============================================================
+  # METRICS AND LABELS
+  # ============================================================
+  
+  METRICS = {
+      "functional_richness": {
+          "panel_title": (
+              "Richness of the functional TE fraction"
+          ),
+          "panel_subtitle": (
+              "Number of TE lineages with active fraction ≥ 0.70"
+          ),
+          "y_label": (
+              "Richness of the functional TE fraction"
+          ),
+      },
+  
+      "functional_shannon": {
+          "panel_title": (
+              "Diversity of the functional TE fraction"
+          ),
+          "panel_subtitle": (
+              "Shannon index for TE lineages "
+              "with active fraction ≥ 0.70"
+          ),
+          "y_label": (
+              "Diversity of the functional TE fraction\n"
+              "(Shannon index)"
+          ),
+      },
+  }
+  
+  
+  # ============================================================
+  # CREATE FIGURE
+  # ============================================================
+  
+  fig, axes = plt.subplots(
+      nrows=1,
+      ncols=2,
+      figsize=(16, 7),
+  )
+  
+  plot_rng = np.random.default_rng(
+      RANDOM_SEED
+  )
+  
+  
+  for axis, (
+      metric,
+      labels,
+  ) in zip(
+      axes,
+      METRICS.items(),
+  ):
+  
+      for generation in GENERATIONS:
+  
+          box_values = []
+          box_positions = []
+  
+          for population in POPULATIONS:
+  
+              values = data.loc[
+                  (
+                      data["generation"]
+                      == generation
+                  )
+                  & (
+                      data["population"]
+                      == population
+                  ),
+                  metric,
+              ].dropna().to_numpy(
+                  dtype=float
+              )
+  
+              if len(values) != 100:
+                  raise RuntimeError(
+                      f"{metric}, generation {generation}, "
+                      f"{population}: found {len(values)} values; "
+                      "100 were expected."
+                  )
+  
+              position = (
+                  POPULATION_POSITIONS[population]
+                  + GENERATION_OFFSETS[generation]
+              )
+  
+              box_values.append(
+                  values
+              )
+  
+              box_positions.append(
+                  position
+              )
+  
+              # Keep population-specific colors for replicate points.
+              jitter = plot_rng.normal(
+                  loc=0.0,
+                  scale=0.025,
+                  size=len(values),
+              )
+  
+              axis.scatter(
+                  np.full(
+                      len(values),
+                      position,
+                  )
+                  + jitter,
+                  values,
+                  s=18,
+                  alpha=0.18,
+                  color=POPULATION_POINT_COLORS[
+                      population
+                  ],
+                  edgecolors="none",
+                  zorder=1,
+              )
+  
+          if generation == 1046:
+              box_face_color = GEN_1046_FACE
+          else:
+              box_face_color = GEN_5000_FACE
+  
+          boxplot = axis.boxplot(
+              box_values,
+              positions=box_positions,
+              widths=0.28,
+              patch_artist=True,
+              showfliers=False,
+              zorder=2,
+  
+              boxprops={
+                  "facecolor": box_face_color,
+                  "edgecolor": BOX_EDGE_COLOR,
+                  "linewidth": 1.4,
+              },
+  
+              medianprops={
+                  "color": MEDIAN_COLOR,
+                  "linewidth": 2.2,
+              },
+  
+              whiskerprops={
+                  "color": BOX_EDGE_COLOR,
+                  "linewidth": 1.3,
+              },
+  
+              capprops={
+                  "color": BOX_EDGE_COLOR,
+                  "linewidth": 1.3,
+              },
+          )
+  
+          # Matplotlib may not fully respect "none" in some versions.
+          # This explicitly removes the fill from Generation 1046.
+          if generation == 1046:
+              for box in boxplot["boxes"]:
+                  box.set_facecolor("none")
+                  box.set_alpha(1.0)
+  
+          else:
+              for box in boxplot["boxes"]:
+                  box.set_facecolor(
+                      GEN_5000_FACE
+                  )
+                  box.set_alpha(1.0)
+  
+  
+      # --------------------------------------------------------
+      # Axes and labels
+      # --------------------------------------------------------
+  
+      axis.set_xticks(
+          [
+              POPULATION_POSITIONS[
+                  population
+              ]
+              for population in POPULATIONS
+          ]
+      )
+  
+      axis.set_xticklabels(
+          POPULATIONS,
+          fontsize=12,
+      )
+  
+      axis.set_xlabel(
+          "Population",
+          fontsize=12,
+      )
+  
+      axis.set_ylabel(
+          labels["y_label"],
+          fontsize=12,
+      )
+  
+      axis.set_title(
+          labels["panel_title"]
+          + "\n"
+          + labels["panel_subtitle"],
+          fontsize=13,
+          pad=14,
+      )
+  
+      axis.spines["top"].set_visible(
+          False
+      )
+  
+      axis.spines["right"].set_visible(
+          False
+      )
+  
+      axis.tick_params(
+          direction="out",
+          labelsize=11,
+      )
+  
+  
+  # ============================================================
+  # SINGLE LEGEND FOR THE WHOLE FIGURE
+  # ============================================================
+  
+  legend_handles = [
+      Patch(
+          facecolor="none",
+          edgecolor=BOX_EDGE_COLOR,
+          linewidth=1.4,
+          label=(
+              "Generation 1046 "
+              "(immediately after divergence)"
+          ),
+      ),
+  
+      Patch(
+          facecolor=GEN_5000_FACE,
+          edgecolor=BOX_EDGE_COLOR,
+          linewidth=1.4,
+          label=(
+              "Generation 5000 "
+              "(end of simulation)"
+          ),
+      ),
+  ]
+  
+  fig.legend(
+      handles=legend_handles,
+      loc="lower center",
+      bbox_to_anchor=(
+          0.5,
+          0.04,
+      ),
+      ncol=2,
+      frameon=False,
+      fontsize=11,
+  )
+  
+  
+  # ============================================================
+  # GENERAL TITLE
+  # ============================================================
+  
+  fig.suptitle(
+      (
+          "tesis1: diversity of the functional TE fraction\n"
+          "TE lineages retained when active fraction ≥ 0.70"
+      ),
+      fontsize=16,
+      y=0.98,
+  )
+  
+  
+  # Leave room at the bottom for the shared legend.
+  fig.subplots_adjust(
+      top=0.78,
+      bottom=0.20,
+      left=0.08,
+      right=0.98,
+      wspace=0.22,
+  )
+  
+  
+  # ============================================================
+  # SAVE FIGURE
+  # ============================================================
+  
+  png_file = (
+      OUT_DIR
+      / "tesis1_functional_TE_richness_Shannon_corrected.png"
+  )
+  
+  pdf_file = (
+      OUT_DIR
+      / "tesis1_functional_TE_richness_Shannon_corrected.pdf"
+  )
+  
+  svg_file = (
+      OUT_DIR
+      / "tesis1_functional_TE_richness_Shannon_corrected.svg"
+  )
+  
+  fig.savefig(
+      png_file,
+      dpi=300,
+      bbox_inches="tight",
+  )
+  
+  fig.savefig(
+      pdf_file,
+      bbox_inches="tight",
+  )
+  
+  fig.savefig(
+      svg_file,
+      format="svg",
+      bbox_inches="tight",
+  )
+  
+  plt.close(fig)
+  
+  print("Figure completed successfully.")
+  print(f"Wrote: {png_file}")
+  print(f"Wrote: {pdf_file}")
+  print(f"Wrote: {svg_file}")
