@@ -1,12 +1,840 @@
-1.) Pruebas de permutación
----------------------------
+1. Pruebas de permutación para una replica
+-------------------------------------------
 
 .. code-block:: bash
 
-  nano permutation_test_functional_TE_diversity_tesis1.py
+  nano extract_functional_TE_diversity_one_rep.py
 
 .. code-block:: bash
 
+  #!/usr/bin/env python3
+  
+  from __future__ import annotations
+  
+  from pathlib import Path
+  import argparse
+  import csv
+  import re
+  import sys
+  
+  import numpy as np
+  
+  
+  # ============================================================
+  # CONFIGURACIÓN GENERAL
+  # ============================================================
+  
+  BASE = Path(
+      "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+  )
+  
+  LOG_DIR = BASE / "logs"
+  
+  OUT_DIR = (
+      BASE
+      / "functional_TE_diversity"
+      / "per_rep"
+  )
+  
+  OUT_DIR.mkdir(
+      parents=True,
+      exist_ok=True,
+  )
+  
+  TARGET_GENERATIONS = (
+      1046,
+      5000,
+  )
+  
+  TARGET_POPULATIONS = (
+      "p2",
+      "p3",
+      "p4",
+  )
+  
+  ACTIVITY_THRESHOLD = 0.70
+  
+  
+  # ============================================================
+  # FORMATO DE LAS LÍNEAS PRODUCIDAS POR tesis1.slim
+  # ============================================================
+  
+  # Ejemplo:
+  #
+  # Generation 5000, DNA_TE_p2, tag 12,
+  # originTick 1, disabledTick -1,
+  # disabled75FixedTick -1,
+  # carrier_frequency 0.25000,
+  # active_copies 80,
+  # disabled_copies 10,
+  # active 88.89%, disabled 11.11%
+  #
+  # La etiqueta FixedTick cambia según la clase de TE.
+  # Se captura de forma general, pero no se utiliza.
+  
+  TE_PATTERN = re.compile(
+      r"Generation\s+(?P<generation>\d+),\s+"
+      r"(?P<te_class>DNA_TE|RNA_TE|LTR_TE|SINE_TE)_"
+      r"(?P<population>p[1-4]),\s+"
+      r"tag\s+(?P<tag>-?\d+),\s+"
+      r"originTick\s+(?P<origin_tick>-?\d+),\s+"
+      r"disabledTick\s+(?P<disabled_tick>-?\d+),\s+"
+      r"(?P<fixed_field>[A-Za-z0-9_]+)\s+"
+      r"(?P<fixed_tick>-?\d+),\s+"
+      r"carrier_frequency\s+"
+      r"(?P<carrier_frequency>[0-9.eE+-]+),\s+"
+      r"active_copies\s+(?P<active_copies>\d+),\s+"
+      r"disabled_copies\s+(?P<disabled_copies>\d+),\s+"
+      r"active\s+(?P<active_percent>[0-9.eE+-]+)%,\s+"
+      r"disabled\s+(?P<disabled_percent>[0-9.eE+-]+)%"
+  )
+  
+  
+  # ============================================================
+  # FUNCIONES
+  # ============================================================
+  
+  def find_log_file(rep: int) -> Path:
+      """
+      Busca el archivo .out correspondiente a una réplica.
+  
+      Espera nombres como:
+  
+      tesis1_24869656_1.out
+      tesis1_24869656_37.out
+  
+      Si existen varios jobs de tesis1 para la misma réplica,
+      selecciona únicamente archivos que contengan reportes de
+      Generation 1046 y exige que quede un solo candidato.
+      """
+  
+      candidates = sorted(
+          LOG_DIR.glob(
+              f"tesis1_*_{rep}.out"
+          )
+      )
+  
+      candidates = [
+          path
+          for path in candidates
+          if path.is_file()
+          and path.stat().st_size > 0
+      ]
+  
+      if not candidates:
+          raise FileNotFoundError(
+              "No encontré un archivo compatible para "
+              f"la réplica {rep} con el patrón:\n"
+              f"{LOG_DIR}/tesis1_*_{rep}.out"
+          )
+  
+      compatible = []
+  
+      for path in candidates:
+  
+          found_target_line = False
+  
+          with path.open(
+              "r",
+              encoding="utf-8",
+              errors="replace",
+          ) as handle:
+  
+              for line in handle:
+  
+                  if (
+                      "Generation 1046," in line
+                      and "_p2," in line
+                  ):
+                      found_target_line = True
+                      break
+  
+          if found_target_line:
+              compatible.append(path)
+  
+      if len(compatible) == 0:
+          raise RuntimeError(
+              f"Encontré archivos para rep{rep}, pero ninguno "
+              "contiene reportes de Generation 1046 para p2:\n"
+              + "\n".join(
+                  str(path)
+                  for path in candidates
+              )
+          )
+  
+      if len(compatible) > 1:
+          raise RuntimeError(
+              f"Encontré más de un log compatible para rep{rep}:\n"
+              + "\n".join(
+                  str(path)
+                  for path in compatible
+              )
+              + "\n\nElimina o mueve los logs de ejecuciones antiguas "
+              "antes de continuar."
+          )
+  
+      return compatible[0]
+  
+  
+  def shannon_index(
+      abundances: list[int],
+  ) -> float:
+      """
+      Calcula Shannon usando las copias activas como abundancia.
+  
+      H = -sum(p_i * ln(p_i))
+      """
+  
+      values = np.asarray(
+          abundances,
+          dtype=float,
+      )
+  
+      values = values[
+          np.isfinite(values)
+          & (values > 0)
+      ]
+  
+      if len(values) == 0:
+          return 0.0
+  
+      total = values.sum()
+  
+      if total <= 0:
+          return 0.0
+  
+      proportions = values / total
+  
+      return float(
+          -np.sum(
+              proportions
+              * np.log(proportions)
+          )
+      )
+  
+  
+  # ============================================================
+  # ARGUMENTOS
+  # ============================================================
+  
+  parser = argparse.ArgumentParser(
+      description=(
+          "Extrae riqueza y Shannon del moviloma funcional "
+          "para una réplica de tesis1."
+      )
+  )
+  
+  parser.add_argument(
+      "rep",
+      type=int,
+      help="Número de réplica, entre 1 y 100.",
+  )
+  
+  args = parser.parse_args()
+  
+  rep = args.rep
+  
+  if rep < 1 or rep > 100:
+      raise SystemExit(
+          "El número de réplica debe estar entre 1 y 100."
+      )
+  
+  
+  # ============================================================
+  # ARCHIVOS
+  # ============================================================
+  
+  log_file = find_log_file(rep)
+  
+  lineages_out = (
+      OUT_DIR
+      / f"rep{rep}_functional_TE_lineages.csv"
+  )
+  
+  metrics_out = (
+      OUT_DIR
+      / f"rep{rep}_functional_TE_diversity.csv"
+  )
+  
+  print("=" * 70)
+  print(f"Replica: {rep}")
+  print(f"Input:   {log_file}")
+  print(f"Threshold: {ACTIVITY_THRESHOLD:.2f}")
+  print("=" * 70)
+  
+  
+  # ============================================================
+  # EXTRAER LINAJES EN 1046 Y 5000
+  # ============================================================
+  
+  # La clave identifica inequívocamente un linaje dentro de una
+  # población y generación:
+  #
+  # generation + population + TE class + tag
+  #
+  # El diccionario también evita duplicados accidentales.
+  
+  lineages = {}
+  
+  with log_file.open(
+      "r",
+      encoding="utf-8",
+      errors="replace",
+  ) as handle:
+  
+      for raw_line in handle:
+  
+          # Filtro rápido antes de aplicar la expresión regular.
+          if (
+              "Generation 1046," not in raw_line
+              and "Generation 5000," not in raw_line
+          ):
+              continue
+  
+          match = TE_PATTERN.search(
+              raw_line
+          )
+  
+          if match is None:
+              continue
+  
+          values = match.groupdict()
+  
+          generation = int(
+              values["generation"]
+          )
+  
+          population = values[
+              "population"
+          ]
+  
+          if generation not in TARGET_GENERATIONS:
+              continue
+  
+          if population not in TARGET_POPULATIONS:
+              continue
+  
+          te_class = values[
+              "te_class"
+          ]
+  
+          tag = int(
+              values["tag"]
+          )
+  
+          active_copies = int(
+              values["active_copies"]
+          )
+  
+          disabled_copies = int(
+              values["disabled_copies"]
+          )
+  
+          total_copies = (
+              active_copies
+              + disabled_copies
+          )
+  
+          if total_copies <= 0:
+              continue
+  
+          active_fraction = (
+              active_copies
+              / total_copies
+          )
+  
+          functional = (
+              active_fraction
+              >= ACTIVITY_THRESHOLD
+              and active_copies > 0
+          )
+  
+          key = (
+              generation,
+              population,
+              te_class,
+              tag,
+          )
+  
+          if key in lineages:
+              raise RuntimeError(
+                  "El mismo linaje apareció más de una vez "
+                  f"en {log_file.name}:\n{key}"
+              )
+  
+          lineages[key] = {
+              "rep": rep,
+              "generation": generation,
+              "population": population,
+              "te_class": te_class,
+              "tag": tag,
+              "origin_tick": int(
+                  values["origin_tick"]
+              ),
+              "carrier_frequency": float(
+                  values["carrier_frequency"]
+              ),
+              "active_copies": active_copies,
+              "disabled_copies": disabled_copies,
+              "total_copies": total_copies,
+              "active_fraction": active_fraction,
+              "functional": functional,
+          }
+  
+  
+  if not lineages:
+      raise RuntimeError(
+          f"No se extrajo ningún linaje de {log_file}."
+      )
+  
+  
+  # ============================================================
+  # GUARDAR TODOS LOS LINAJES DE LAS DOS GENERACIONES
+  # ============================================================
+  
+  lineage_columns = [
+      "rep",
+      "generation",
+      "population",
+      "te_class",
+      "tag",
+      "origin_tick",
+      "carrier_frequency",
+      "active_copies",
+      "disabled_copies",
+      "total_copies",
+      "active_fraction",
+      "functional",
+  ]
+  
+  with lineages_out.open(
+      "w",
+      newline="",
+  ) as handle:
+  
+      writer = csv.DictWriter(
+          handle,
+          fieldnames=lineage_columns,
+      )
+  
+      writer.writeheader()
+  
+      for key in sorted(lineages):
+          writer.writerow(
+              lineages[key]
+          )
+  
+  
+  # ============================================================
+  # CALCULAR RIQUEZA Y SHANNON FUNCIONALES
+  # ============================================================
+  
+  metric_rows = []
+  
+  for generation in TARGET_GENERATIONS:
+  
+      for population in TARGET_POPULATIONS:
+  
+          selected = [
+              row
+              for row in lineages.values()
+              if (
+                  row["generation"] == generation
+                  and row["population"] == population
+                  and row["functional"]
+              )
+          ]
+  
+          active_abundances = [
+              row["active_copies"]
+              for row in selected
+          ]
+  
+          functional_richness = len(
+              selected
+          )
+  
+          functional_shannon = shannon_index(
+              active_abundances
+          )
+  
+          total_active_copies = sum(
+              active_abundances
+          )
+  
+          if selected:
+              mean_active_fraction = float(
+                  np.mean(
+                      [
+                          row["active_fraction"]
+                          for row in selected
+                      ]
+                  )
+              )
+          else:
+              mean_active_fraction = 0.0
+  
+          metric_rows.append(
+              {
+                  "rep": rep,
+                  "generation": generation,
+                  "population": population,
+                  "activity_threshold": (
+                      ACTIVITY_THRESHOLD
+                  ),
+                  "functional_richness": (
+                      functional_richness
+                  ),
+                  "functional_shannon": (
+                      functional_shannon
+                  ),
+                  "total_active_copies": (
+                      total_active_copies
+                  ),
+                  "mean_active_fraction": (
+                      mean_active_fraction
+                  ),
+              }
+          )
+  
+  
+  metrics_columns = [
+      "rep",
+      "generation",
+      "population",
+      "activity_threshold",
+      "functional_richness",
+      "functional_shannon",
+      "total_active_copies",
+      "mean_active_fraction",
+  ]
+  
+  with metrics_out.open(
+      "w",
+      newline="",
+  ) as handle:
+  
+      writer = csv.DictWriter(
+          handle,
+          fieldnames=metrics_columns,
+      )
+  
+      writer.writeheader()
+      writer.writerows(metric_rows)
+  
+  
+  # ============================================================
+  # VALIDACIÓN
+  # ============================================================
+  
+  if len(metric_rows) != 6:
+      raise RuntimeError(
+          f"Se produjeron {len(metric_rows)} filas de métricas; "
+          "se esperaban exactamente 6."
+      )
+  
+  print(
+      f"Total lineages extracted: {len(lineages)}"
+  )
+  
+  print(
+      "Functional lineages: "
+      f"{sum(row['functional'] for row in lineages.values())}"
+  )
+  
+  print(f"Wrote: {lineages_out}")
+  print(f"Wrote: {metrics_out}")
+  print("Finished successfully.")
+
+
+
+
+2. Lanzar el código para 100 réplicas
+-------------------------------------------
+
+.. code-block:: bash
+
+  nano run_functional_TE_diversity_tesis1.sh
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=divTEt1
+  #SBATCH --output=logs_analysis/divTEt1_%A_%a.out
+  #SBATCH --error=logs_analysis/divTEt1_%A_%a.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+  #SBATCH --cpus-per-task=1
+  #SBATCH --array=1-100%20
+  #SBATCH --time=04:00:00
+  #SBATCH --mem=4G
+  
+  set -euo pipefail
+  
+  BASE="/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+  
+  cd "$BASE" || exit 1
+  
+  mkdir -p logs_analysis
+  mkdir -p functional_TE_diversity/per_rep
+  
+  . "$HOME/conda/etc/profile.d/conda.sh"
+  conda activate biopython
+  
+  REP="${SLURM_ARRAY_TASK_ID}"
+  
+  echo "Starting rep ${REP}"
+  date
+  
+  python3 \
+      extract_functional_TE_diversity_one_rep.py \
+      "${REP}"
+  
+  echo "Finished rep ${REP}"
+  date
+
+
+3. Unir las 100 réplicas
+-------------------------
+
+.. code-block:: bash
+
+  nano merge_functional_TE_diversity_tesis1.py
+
+
+
+.. code-block:: bash
+
+    #!/usr/bin/env python3
+    
+    from pathlib import Path
+    import re
+    
+    import pandas as pd
+    
+    
+    # ============================================================
+    # CONFIGURACIÓN
+    # ============================================================
+    
+    BASE = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    INPUT_DIR = (
+        BASE
+        / "functional_TE_diversity"
+        / "per_rep"
+    )
+    
+    OUTPUT_FILE = (
+        BASE
+        / "functional_TE_diversity"
+        / "tesis1_functional_TE_diversity_metrics.csv"
+    )
+    
+    EXPECTED_REPLICATES = 100
+    EXPECTED_ROWS_PER_REP = 6
+    
+    
+    # ============================================================
+    # FUNCIONES
+    # ============================================================
+    
+    def extract_rep(path: Path) -> int:
+    
+        match = re.fullmatch(
+            r"rep(\d+)_functional_TE_diversity\.csv",
+            path.name,
+        )
+    
+        if match is None:
+            raise ValueError(
+                f"Nombre inesperado: {path.name}"
+            )
+    
+        return int(
+            match.group(1)
+        )
+    
+    
+    # ============================================================
+    # LOCALIZAR ARCHIVOS
+    # ============================================================
+    
+    files = sorted(
+        INPUT_DIR.glob(
+            "rep*_functional_TE_diversity.csv"
+        ),
+        key=extract_rep,
+    )
+    
+    print(
+        f"Files found: {len(files)}"
+    )
+    
+    if len(files) != EXPECTED_REPLICATES:
+        raise RuntimeError(
+            f"Se encontraron {len(files)} archivos; "
+            f"se esperaban {EXPECTED_REPLICATES}."
+        )
+    
+    observed_reps = [
+        extract_rep(path)
+        for path in files
+    ]
+    
+    expected_reps = list(
+        range(1, EXPECTED_REPLICATES + 1)
+    )
+    
+    missing_reps = sorted(
+        set(expected_reps)
+        - set(observed_reps)
+    )
+    
+    duplicated_reps = sorted(
+        rep
+        for rep in set(observed_reps)
+        if observed_reps.count(rep) > 1
+    )
+    
+    if missing_reps:
+        raise RuntimeError(
+            "Faltan réplicas:\n"
+            + ", ".join(
+                map(str, missing_reps)
+            )
+        )
+    
+    if duplicated_reps:
+        raise RuntimeError(
+            "Hay réplicas duplicadas:\n"
+            + ", ".join(
+                map(str, duplicated_reps)
+            )
+        )
+    
+    
+    # ============================================================
+    # LEER Y VALIDAR
+    # ============================================================
+    
+    tables = []
+    reference_columns = None
+    
+    for path in files:
+    
+        rep = extract_rep(path)
+    
+        table = pd.read_csv(
+            path
+        )
+    
+        if len(table) != EXPECTED_ROWS_PER_REP:
+            raise RuntimeError(
+                f"{path.name} contiene {len(table)} filas; "
+                f"se esperaban {EXPECTED_ROWS_PER_REP}."
+            )
+    
+        if reference_columns is None:
+            reference_columns = (
+                table.columns.tolist()
+            )
+    
+        elif table.columns.tolist() != reference_columns:
+            raise RuntimeError(
+                f"Columnas incompatibles en {path.name}."
+            )
+    
+        if set(table["rep"].unique()) != {rep}:
+            raise RuntimeError(
+                f"La columna rep de {path.name} no coincide "
+                f"con rep{rep}."
+            )
+    
+        observed_generations = set(
+            table["generation"].unique()
+        )
+    
+        if observed_generations != {1046, 5000}:
+            raise RuntimeError(
+                f"Generaciones incorrectas en {path.name}: "
+                f"{sorted(observed_generations)}"
+            )
+    
+        observed_populations = set(
+            table["population"].unique()
+        )
+    
+        if observed_populations != {
+            "p2",
+            "p3",
+            "p4",
+        }:
+            raise RuntimeError(
+                f"Poblaciones incorrectas en {path.name}: "
+                f"{sorted(observed_populations)}"
+            )
+    
+        tables.append(table)
+    
+        print(
+            f"rep{rep}: OK"
+        )
+    
+    
+    # ============================================================
+    # UNIR
+    # ============================================================
+    
+    combined = pd.concat(
+        tables,
+        ignore_index=True,
+    )
+    
+    combined = combined.sort_values(
+        [
+            "generation",
+            "population",
+            "rep",
+        ]
+    ).reset_index(drop=True)
+    
+    expected_total_rows = (
+        EXPECTED_REPLICATES
+        * EXPECTED_ROWS_PER_REP
+    )
+    
+    if len(combined) != expected_total_rows:
+        raise RuntimeError(
+            f"El archivo combinado tiene {len(combined)} filas; "
+            f"se esperaban {expected_total_rows}."
+        )
+    
+    combined.to_csv(
+        OUTPUT_FILE,
+        index=False,
+    )
+    
+    print("\nMerge completed successfully.")
+    print(f"Wrote: {OUTPUT_FILE}")
+    print(f"Rows: {len(combined)}")
+    print(
+        f"Replicates: {combined['rep'].nunique()}"
+    )
+  
+  
+4. Pruebas de permutación y figuras
+-----------------------------------
+  
+.. code-block:: bash
+  
+    nano permutation_test_functional_TE_diversity_tesis1.py
+  
+.. code-block:: bash  
+  
   #!/usr/bin/env python3
   
   from __future__ import annotations
@@ -44,16 +872,16 @@
       exist_ok=True,
   )
   
-  POPULATIONS = [
+  POPULATIONS = (
       "p2",
       "p3",
       "p4",
-  ]
+  )
   
-  GENERATIONS = [
+  GENERATIONS = (
       1046,
       5000,
-  ]
+  )
   
   METRICS = {
       "functional_richness": (
@@ -64,27 +892,21 @@
       ),
   }
   
-  # Número de permutaciones Monte Carlo.
   N_PERMUTATIONS = 99_999
-  
-  # Procesar las permutaciones por bloques para evitar usar
-  # demasiada memoria.
   BATCH_SIZE = 2_000
-  
   RANDOM_SEED = 20260714
   ALPHA = 0.05
   
   
   # ============================================================
-  # FUNCIONES
+  # FUNCIONES ESTADÍSTICAS
   # ============================================================
   
-  def global_statistic(values: np.ndarray) -> float:
+  def global_statistic(
+      values: np.ndarray,
+  ) -> float:
       """
       Variación entre las medias de p2, p3 y p4.
-  
-      values tiene forma:
-          número de réplicas × 3 poblaciones
       """
   
       group_means = np.mean(
@@ -106,76 +928,72 @@
       )
   
   
-  def blocked_global_permutation_test(
+  def blocked_global_test(
       values: np.ndarray,
-      n_permutations: int,
       rng: np.random.Generator,
   ) -> tuple[float, float]:
       """
-      Permuta p2, p3 y p4 DENTRO de cada réplica.
-  
-      De esta manera se conserva el emparejamiento producido
-      por la historia ancestral compartida.
+      Permuta las etiquetas p2, p3 y p4 dentro de cada réplica.
       """
   
       observed = global_statistic(
           values
       )
   
-      possible_permutations = np.array(
-          list(permutations([0, 1, 2])),
+      possible_orders = np.asarray(
+          list(
+              permutations(
+                  [0, 1, 2]
+              )
+          ),
           dtype=int,
       )
   
-      n_blocks = values.shape[0]
+      n_reps = values.shape[0]
   
       n_extreme = 0
       completed = 0
   
-      while completed < n_permutations:
+      while completed < N_PERMUTATIONS:
   
           current_batch = min(
               BATCH_SIZE,
-              n_permutations - completed,
+              N_PERMUTATIONS - completed,
           )
   
-          # Para cada permutación y réplica seleccionamos una
-          # de las seis formas posibles de reordenar p2/p3/p4.
-          permutation_choices = rng.integers(
+          selections = rng.integers(
               0,
-              len(possible_permutations),
+              len(possible_orders),
               size=(
                   current_batch,
-                  n_blocks,
+                  n_reps,
               ),
           )
   
-          column_indexes = (
-              possible_permutations[
-                  permutation_choices
-              ]
-          )
+          indexes = possible_orders[
+              selections
+          ]
   
-          permuted_values = np.take_along_axis(
+          permuted = np.take_along_axis(
               values[None, :, :],
-              column_indexes,
+              indexes,
               axis=2,
           )
   
-          group_means = np.mean(
-              permuted_values,
+          means = np.mean(
+              permuted,
               axis=1,
           )
   
           grand_means = np.mean(
-              group_means,
+              means,
               axis=1,
               keepdims=True,
           )
   
-          permutation_statistics = np.sum(
+          statistics = np.sum(
               (
-                  group_means
+                  means
                   - grand_means
               ) ** 2,
               axis=1,
@@ -183,68 +1001,65 @@
   
           n_extreme += int(
               np.sum(
-                  permutation_statistics
-                  >= observed
+                  statistics >= observed
               )
           )
   
           completed += current_batch
   
-      # Corrección +1 para que el valor p nunca sea exactamente 0.
       p_value = (
           n_extreme + 1
       ) / (
-          n_permutations + 1
+          N_PERMUTATIONS + 1
       )
   
       return observed, float(p_value)
   
   
-  def paired_sign_flip_test(
+  def paired_permutation_test(
       values_a: np.ndarray,
       values_b: np.ndarray,
-      n_permutations: int,
       rng: np.random.Generator,
   ) -> tuple[float, float]:
       """
-      Prueba pareada de permutación para dos poblaciones.
-  
-      Bajo la hipótesis nula, intercambiar A y B dentro de una
-      réplica equivale a multiplicar la diferencia por +1 o -1.
-  
-      Estadístico:
-          valor absoluto de la diferencia media.
+      Prueba pareada mediante cambio aleatorio de signo de las
+      diferencias dentro de cada réplica.
       """
   
       differences = (
-          values_a - values_b
+          values_a
+          - values_b
       ).astype(float)
   
       observed = abs(
-          float(np.mean(differences))
+          float(
+              np.mean(differences)
+          )
       )
   
-      n_blocks = len(differences)
+      n_reps = len(
+          differences
+      )
   
       n_extreme = 0
       completed = 0
   
-      while completed < n_permutations:
+      while completed < N_PERMUTATIONS:
   
           current_batch = min(
               BATCH_SIZE,
-              n_permutations - completed,
+              N_PERMUTATIONS - completed,
           )
   
           signs = rng.choice(
-              np.array([-1.0, 1.0]),
+              (-1.0, 1.0),
               size=(
                   current_batch,
-                  n_blocks,
+                  n_reps,
               ),
           )
   
-          permuted_statistics = np.abs(
+          statistics = np.abs(
               np.mean(
                   signs
                   * differences[None, :],
@@ -254,8 +1069,7 @@
   
           n_extreme += int(
               np.sum(
-                  permuted_statistics
-                  >= observed
+                  statistics >= observed
               )
           )
   
@@ -264,7 +1078,7 @@
       p_value = (
           n_extreme + 1
       ) / (
-          n_permutations + 1
+          N_PERMUTATIONS + 1
       )
   
       return observed, float(p_value)
@@ -274,7 +1088,7 @@
       p_values: list[float],
   ) -> list[float]:
       """
-      Corrección secuencial de Holm.
+      Corrección de Holm para las tres comparaciones pareadas.
       """
   
       p_array = np.asarray(
@@ -282,50 +1096,59 @@
           dtype=float,
       )
   
-      n = len(p_array)
-      order = np.argsort(p_array)
+      n_tests = len(
+          p_array
+      )
   
-      adjusted_sorted = np.empty(
-          n,
+      order = np.argsort(
+          p_array
+      )
+  
+      sorted_adjusted = np.empty(
+          n_tests,
           dtype=float,
       )
   
-      running_maximum = 0.0
+      running_max = 0.0
   
-      for rank, original_index in enumerate(order):
+      for rank, original_index in enumerate(
+          order
+      ):
   
-          adjusted_value = min(
+          candidate = min(
               1.0,
               (
-                  n - rank
+                  n_tests - rank
               )
               * p_array[original_index],
           )
   
-          running_maximum = max(
-              running_maximum,
-              adjusted_value,
+          running_max = max(
+              running_max,
+              candidate,
           )
   
-          adjusted_sorted[rank] = (
-              running_maximum
+          sorted_adjusted[rank] = (
+              running_max
           )
   
       adjusted = np.empty(
-          n,
+          n_tests,
           dtype=float,
       )
   
-      for rank, original_index in enumerate(order):
+      for rank, original_index in enumerate(
+          order
+      ):
           adjusted[original_index] = (
-              adjusted_sorted[rank]
+              sorted_adjusted[rank]
           )
   
       return adjusted.tolist()
   
   
   # ============================================================
-  # LEER LOS DATOS
+  # LEER DATOS
   # ============================================================
   
   if not INPUT_FILE.is_file():
@@ -345,93 +1168,35 @@
       "functional_shannon",
   }
   
-  missing_columns = (
+  missing = (
       required_columns
       - set(data.columns)
   )
   
-  if missing_columns:
+  if missing:
       raise ValueError(
           "Faltan columnas:\n"
           + "\n".join(
-              sorted(missing_columns)
+              sorted(missing)
           )
       )
   
-  data = data[
-      data["generation"].isin(
-          GENERATIONS
+  if len(data) != 600:
+      raise RuntimeError(
+          f"El archivo tiene {len(data)} filas; "
+          "se esperaban 600."
       )
-      & data["population"].isin(
-          POPULATIONS
-      )
-  ].copy()
   
   
   # ============================================================
-  # ESTADÍSTICA DESCRIPTIVA
-  # ============================================================
-  
-  descriptive_rows = []
-  
-  for metric, label in METRICS.items():
-  
-      for generation in GENERATIONS:
-  
-          for population in POPULATIONS:
-  
-              values = data.loc[
-                  (
-                      data["generation"]
-                      == generation
-                  )
-                  & (
-                      data["population"]
-                      == population
-                  ),
-                  metric,
-              ].dropna()
-  
-              descriptive_rows.append(
-                  {
-                      "metric": metric,
-                      "metric_label": label,
-                      "generation": generation,
-                      "population": population,
-                      "n": len(values),
-                      "mean": values.mean(),
-                      "sd": values.std(ddof=1),
-                      "median": values.median(),
-                      "q25": values.quantile(0.25),
-                      "q75": values.quantile(0.75),
-                      "minimum": values.min(),
-                      "maximum": values.max(),
-                  }
-              )
-  
-  descriptive = pd.DataFrame(
-      descriptive_rows
-  )
-  
-  descriptive_file = (
-      OUT_DIR
-      / "functional_TE_diversity_descriptive.csv"
-  )
-  
-  descriptive.to_csv(
-      descriptive_file,
-      index=False,
-  )
-  
-  
-  # ============================================================
-  # PRUEBAS GLOBALES Y PAREADAS
+  # DESCRIPTIVOS Y PRUEBAS
   # ============================================================
   
   rng = np.random.default_rng(
       RANDOM_SEED
   )
   
+  descriptive_rows = []
   global_rows = []
   pairwise_rows = []
   
@@ -451,69 +1216,90 @@
           )
   
           wide = wide.dropna(
-              subset=POPULATIONS
+              subset=list(POPULATIONS)
           )
   
           wide = wide[
-              POPULATIONS
+              list(POPULATIONS)
           ]
   
-          if len(wide) < 2:
+          if len(wide) != 100:
               raise RuntimeError(
-                  f"No hay suficientes réplicas completas para "
-                  f"{metric}, generación {generation}."
+                  f"{metric}, generación {generation}: "
+                  f"hay {len(wide)} réplicas completas; "
+                  "se esperaban 100."
+              )
+  
+          for population in POPULATIONS:
+  
+              values = wide[
+                  population
+              ]
+  
+              descriptive_rows.append(
+                  {
+                      "metric": metric,
+                      "metric_label": (
+                          metric_label
+                      ),
+                      "generation": generation,
+                      "population": population,
+                      "n": len(values),
+                      "mean": values.mean(),
+                      "sd": values.std(ddof=1),
+                      "median": values.median(),
+                      "q25": values.quantile(0.25),
+                      "q75": values.quantile(0.75),
+                      "minimum": values.min(),
+                      "maximum": values.max(),
+                  }
               )
   
           matrix = wide.to_numpy(
               dtype=float
           )
   
-          observed_statistic, global_p = (
-              blocked_global_permutation_test(
-                  values=matrix,
-                  n_permutations=N_PERMUTATIONS,
-                  rng=rng,
+          observed_global, global_p = (
+              blocked_global_test(
+                  matrix,
+                  rng,
               )
           )
-  
-          population_means = {
-              population: float(
-                  wide[population].mean()
-              )
-              for population in POPULATIONS
-          }
-  
-          population_medians = {
-              population: float(
-                  wide[population].median()
-              )
-              for population in POPULATIONS
-          }
   
           global_rows.append(
               {
                   "metric": metric,
                   "metric_label": metric_label,
                   "generation": generation,
-                  "n_complete_replicates": len(wide),
-                  "n_permutations": N_PERMUTATIONS,
-                  "observed_global_statistic": (
-                      observed_statistic
+                  "n_replicates": len(wide),
+                  "n_permutations": (
+                      N_PERMUTATIONS
                   ),
-                  "permutation_p_value": global_p,
+                  "observed_statistic": (
+                      observed_global
+                  ),
+                  "permutation_p_value": (
+                      global_p
+                  ),
                   "significant_at_0.05": (
                       global_p < ALPHA
                   ),
-                  "mean_p2": population_means["p2"],
-                  "mean_p3": population_means["p3"],
-                  "mean_p4": population_means["p4"],
-                  "median_p2": population_medians["p2"],
-                  "median_p3": population_medians["p3"],
-                  "median_p4": population_medians["p4"],
+                  "mean_p2": wide["p2"].mean(),
+                  "mean_p3": wide["p3"].mean(),
+                  "mean_p4": wide["p4"].mean(),
+                  "median_p2": (
+                      wide["p2"].median()
+                  ),
+                  "median_p3": (
+                      wide["p3"].median()
+                  ),
+                  "median_p4": (
+                      wide["p4"].median()
+                  ),
               }
           )
   
-          temporary_pairwise = []
+          temporary_rows = []
   
           for pop_a, pop_b in combinations(
               POPULATIONS,
@@ -529,16 +1315,16 @@
               ].to_numpy(dtype=float)
   
               observed_difference, raw_p = (
-                  paired_sign_flip_test(
-                      values_a=values_a,
-                      values_b=values_b,
-                      n_permutations=N_PERMUTATIONS,
-                      rng=rng,
+                  paired_permutation_test(
+                      values_a,
+                      values_b,
+                      rng,
                   )
               )
   
               differences = (
-                  values_a - values_b
+                  values_a
+                  - values_b
               )
   
               difference_sd = np.std(
@@ -554,57 +1340,52 @@
               else:
                   paired_dz = 0.0
   
-              temporary_pairwise.append(
+              temporary_rows.append(
                   {
                       "metric": metric,
-                      "metric_label": metric_label,
+                      "metric_label": (
+                          metric_label
+                      ),
                       "generation": generation,
-                      "population_A": pop_a,
-                      "population_B": pop_b,
                       "comparison": (
                           f"{pop_a} vs {pop_b}"
                       ),
+                      "population_A": pop_a,
+                      "population_B": pop_b,
                       "n_pairs": len(wide),
-                      "n_permutations": N_PERMUTATIONS,
-                      "mean_A": float(
+                      "mean_A": (
                           np.mean(values_a)
                       ),
-                      "mean_B": float(
+                      "mean_B": (
                           np.mean(values_b)
                       ),
-                      "median_A": float(
+                      "median_A": (
                           np.median(values_a)
                       ),
-                      "median_B": float(
+                      "median_B": (
                           np.median(values_b)
                       ),
-                      "mean_difference_A_minus_B": float(
+                      "mean_difference_A_minus_B": (
                           np.mean(differences)
                       ),
-                      "median_difference_A_minus_B": float(
-                          np.median(differences)
-                      ),
-                      "absolute_observed_mean_difference": (
+                      "absolute_observed_difference": (
                           observed_difference
                       ),
-                      "paired_dz": float(paired_dz),
+                      "paired_dz": paired_dz,
                       "raw_permutation_p": raw_p,
-                      "global_test_significant": (
-                          global_p < ALPHA
-                      ),
                   }
               )
   
-          corrected_p_values = holm_adjust(
+          corrected = holm_adjust(
               [
                   row["raw_permutation_p"]
-                  for row in temporary_pairwise
+                  for row in temporary_rows
               ]
           )
   
           for row, corrected_p in zip(
-              temporary_pairwise,
-              corrected_p_values,
+              temporary_rows,
+              corrected,
           ):
   
               row["holm_adjusted_p"] = (
@@ -615,8 +1396,16 @@
                   corrected_p < ALPHA
               )
   
+              row["global_test_significant"] = (
+                  global_p < ALPHA
+              )
+  
               pairwise_rows.append(row)
   
+  
+  descriptive = pd.DataFrame(
+      descriptive_rows
+  )
   
   global_results = pd.DataFrame(
       global_rows
@@ -624,6 +1413,16 @@
   
   pairwise_results = pd.DataFrame(
       pairwise_rows
+  )
+  
+  
+  # ============================================================
+  # GUARDAR TABLAS
+  # ============================================================
+  
+  descriptive_file = (
+      OUT_DIR
+      / "functional_TE_diversity_descriptive.csv"
   )
   
   global_file = (
@@ -634,6 +1433,11 @@
   pairwise_file = (
       OUT_DIR
       / "functional_TE_diversity_pairwise_permutation_holm.csv"
+  )
+  
+  descriptive.to_csv(
+      descriptive_file,
+      index=False,
   )
   
   global_results.to_csv(
@@ -648,7 +1452,7 @@
   
   
   # ============================================================
-  # FIGURA
+  # FIGURA: RIQUEZA Y SHANNON
   # ============================================================
   
   fig, axes = plt.subplots(
@@ -657,15 +1461,15 @@
       figsize=(14, 6),
   )
   
-  generation_offsets = {
-      1046: -0.18,
-      5000: 0.18,
-  }
-  
   population_positions = {
       "p2": 1.0,
       "p3": 2.0,
       "p4": 3.0,
+  }
+  
+  generation_offsets = {
+      1046: -0.18,
+      5000: 0.18,
   }
   
   plot_rng = np.random.default_rng(
@@ -685,8 +1489,8 @@
   
       for generation in GENERATIONS:
   
-          values_for_boxes = []
-          positions = []
+          box_values = []
+          box_positions = []
   
           for population in POPULATIONS:
   
@@ -700,7 +1504,7 @@
                       == population
                   ),
                   metric,
-              ].dropna().to_numpy()
+              ].to_numpy(dtype=float)
   
               position = (
                   population_positions[
@@ -711,8 +1515,8 @@
                   ]
               )
   
-              positions.append(position)
-              values_for_boxes.append(values)
+              box_values.append(values)
+              box_positions.append(position)
   
               jitter = plot_rng.normal(
                   0.0,
@@ -727,14 +1531,14 @@
                   )
                   + jitter,
                   values,
-                  s=12,
+                  s=13,
                   alpha=0.18,
                   zorder=1,
               )
   
-          boxplot = axis.boxplot(
-              values_for_boxes,
-              positions=positions,
+          boxes = axis.boxplot(
+              box_values,
+              positions=box_positions,
               widths=0.28,
               patch_artist=True,
               showfliers=False,
@@ -747,7 +1551,7 @@
           )
   
           legend_handles.append(
-              boxplot["boxes"][0]
+              boxes["boxes"][0]
           )
   
           legend_labels.append(
@@ -777,17 +1581,22 @@
           metric_label
       )
   
-      axis.spines["top"].set_visible(False)
-      axis.spines["right"].set_visible(False)
-  
-      axis.tick_params(
-          direction="out"
-      )
-  
       axis.legend(
           legend_handles,
           legend_labels,
           frameon=False,
+      )
+  
+      axis.spines["top"].set_visible(
+          False
+      )
+  
+      axis.spines["right"].set_visible(
+          False
+      )
+  
+      axis.tick_params(
+          direction="out"
       )
   
   
