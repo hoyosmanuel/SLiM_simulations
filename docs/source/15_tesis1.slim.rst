@@ -2512,7 +2512,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     python3 merger.py
 
 
-8) coalescencia
+8) DIBUJAR!!!!!!
 --------------------------------------------
 
 .. code-block:: python 
