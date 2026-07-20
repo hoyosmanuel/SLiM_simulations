@@ -450,16 +450,26 @@
   
       fig.tight_layout()
   
-      output_path = OUTPUT_DIR / output_name
+      # -------------------------------------------------------------------
+      # Guardar en PNG (rasterizado, para uso rápido) y en SVG (vectorial,
+      # ideal para incluir en la tesis sin pérdida de calidad al escalar).
+      # -------------------------------------------------------------------
+      png_path = OUTPUT_DIR / output_name
       fig.savefig(
-          output_path,
+          png_path,
           dpi=300,
           bbox_inches="tight",
       )
+      print(f"Figura escrita: {png_path}")
+  
+      svg_path = png_path.with_suffix(".svg")
+      fig.savefig(
+          svg_path,
+          bbox_inches="tight",
+      )
+      print(f"Figura escrita: {svg_path}")
   
       plt.close(fig)
-  
-      print(f"Figura escrita: {output_path}")
   
   
   # =============================================================================
