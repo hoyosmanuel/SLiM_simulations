@@ -1,5 +1,5 @@
-1) Demografia, Heterocigosidad y Coalescencia
-------------------------------------------------
+1) GRAFICO de Demografia, Heterocigosidad y Coalescencia
+----------------------------------------------------------
 
 .. code-block:: bash
 
