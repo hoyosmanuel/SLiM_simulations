@@ -17,6 +17,7 @@
   import re
   
   import matplotlib.pyplot as plt
+  from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
   import numpy as np
   
   
@@ -53,7 +54,6 @@
       "SINE_TE",
   ]
   
-  # Paleta sobria inspirada en figuras de revistas científicas.
   COLORS = {
       "NEUTRAL": "#4C78A8",
       "CONTROL": "#A6A6A6",
@@ -67,27 +67,132 @@
   # True: conserva solo variantes introducidas inicialmente.
   ANCESTRAL_ONLY = False
   
-  # Escala logarítmica para evitar que NEUTRAL y CONTROL oculten los TEs.
+  # Escala logarítmica.
   USE_LOG_SCALE = True
   
   
   # =============================================================================
-  # INTERVALOS
+  # MARCAS DEL EJE Y
+  # =============================================================================
+  
+  # Marcas disponibles para el eje Y.
+  #
+  # El programa seleccionará automáticamente:
+  # - una marca inmediatamente por debajo del menor valor;
+  # - todas las marcas intermedias;
+  # - una marca inmediatamente por encima del mayor valor.
+  #
+  # Por ejemplo:
+  # máximo observado = 64 %
+  # límite superior = 70 %
+  PERCENTAGE_TICKS = [
+      0.001,
+      0.002,
+      0.004,
+      0.006,
+      0.01,
+      0.02,
+      0.04,
+      0.06,
+      0.10,
+      0.20,
+      0.40,
+      0.60,
+      1.0,
+      2.0,
+      4.0,
+      6.0,
+      10.0,
+      20.0,
+      30.0,
+      40.0,
+      50.0,
+      60.0,
+      70.0,
+      80.0,
+      90.0,
+      100.0,
+  ]
+  
+  
+  def format_percentage_tick(value, position=None):
+      """
+      Convierte valores numéricos del eje Y en porcentajes legibles.
+      """
+      if value >= 1:
+          return f"{value:g}%"
+  
+      if value >= 0.1:
+          return f"{value:.1f}%"
+  
+      if value >= 0.01:
+          return f"{value:.2f}%"
+  
+      return f"{value:.3f}%"
+  
+  
+  def previous_available_tick(value):
+      """
+      Devuelve la marca disponible inmediatamente inferior o igual al valor.
+      """
+      candidates = [
+          tick
+          for tick in PERCENTAGE_TICKS
+          if tick <= value
+      ]
+  
+      if candidates:
+          return max(candidates)
+  
+      return PERCENTAGE_TICKS[0]
+  
+  
+  def next_available_tick(value):
+      """
+      Devuelve la primera marca disponible estrictamente superior al valor.
+  
+      Esto garantiza que exista una marca adicional por encima de la barra
+      o del intervalo de confianza más alto.
+      """
+      candidates = [
+          tick
+          for tick in PERCENTAGE_TICKS
+          if tick > value
+      ]
+  
+      if candidates:
+          return min(candidates)
+  
+      return PERCENTAGE_TICKS[-1]
+  
+  
+  # =============================================================================
+  # INTERVALOS DE FRECUENCIA
   # =============================================================================
   
   BIN_BOUNDARIES = [
-      (FREQUENCY_LABELS[i] + FREQUENCY_LABELS[i + 1]) / 2
+      (
+          FREQUENCY_LABELS[i]
+          + FREQUENCY_LABELS[i + 1]
+      ) / 2
       for i in range(len(FREQUENCY_LABELS) - 1)
   ]
   
   
   def assign_frequency_bin(frequency):
-      index = bisect.bisect_right(BIN_BOUNDARIES, frequency)
+      index = bisect.bisect_right(
+          BIN_BOUNDARIES,
+          frequency,
+      )
+  
       return FREQUENCY_LABELS[index]
   
   
   def extract_replicate(path):
-      match = re.search(r"_rep(\d+)\.txt$", path.name)
+      match = re.search(
+          r"_rep(\d+)\.txt$",
+          path.name,
+      )
   
       if match is None:
           raise ValueError(
@@ -104,12 +209,21 @@
   def count_one_file(path):
       """
       Cuenta variantes por clase y bin de frecuencia.
-      Lee línea por línea y usa poca memoria.
+  
+      El archivo se lee línea por línea para reducir el uso de memoria.
       """
       counts = Counter()
   
-      with path.open("r", encoding="utf-8", errors="replace") as handle:
-          reader = csv.DictReader(handle, delimiter="\t")
+      with path.open(
+          "r",
+          encoding="utf-8",
+          errors="replace",
+      ) as handle:
+  
+          reader = csv.DictReader(
+              handle,
+              delimiter="\t",
+          )
   
           required = {
               "Mutation_class",
@@ -118,9 +232,13 @@
           }
   
           if reader.fieldnames is None:
-              raise ValueError(f"{path.name} no tiene encabezado.")
+              raise ValueError(
+                  f"{path.name} no tiene encabezado."
+              )
   
-          missing = required.difference(reader.fieldnames)
+          missing = required.difference(
+              reader.fieldnames
+          )
   
           if missing:
               raise ValueError(
@@ -135,8 +253,14 @@
                   continue
   
               try:
-                  frequency = float(row["frequency"])
-                  initial_frequency = float(row["initialFreq"])
+                  frequency = float(
+                      row["frequency"]
+                  )
+  
+                  initial_frequency = float(
+                      row["initialFreq"]
+                  )
+  
               except (ValueError, TypeError):
                   continue
   
@@ -146,9 +270,13 @@
               if ANCESTRAL_ONLY and initial_frequency < 0.0:
                   continue
   
-              frequency_bin = assign_frequency_bin(frequency)
+              frequency_bin = assign_frequency_bin(
+                  frequency
+              )
   
-              counts[(mutation_class, frequency_bin)] += 1
+              counts[
+                  (mutation_class, frequency_bin)
+              ] += 1
   
       return counts
   
@@ -162,21 +290,23 @@
       Convierte conteos absolutos en porcentajes dentro de cada clase.
   
       Para cada clase:
-          suma de todos los bins = 100 %
   
-      Ejemplo:
-          si DNA_TE tiene 100 inserciones totales y 25 están en bin 0.01,
-          ese bin representa 25 % de los DNA_TE.
+          suma de todos los bins = 100 %
       """
       percentages = {}
   
       for mutation_class in MUTATION_CLASSES:
+  
           total = sum(
-              counts.get((mutation_class, frequency_bin), 0)
+              counts.get(
+                  (mutation_class, frequency_bin),
+                  0,
+              )
               for frequency_bin in FREQUENCY_LABELS
           )
   
           for frequency_bin in FREQUENCY_LABELS:
+  
               count = counts.get(
                   (mutation_class, frequency_bin),
                   0,
@@ -187,7 +317,9 @@
               else:
                   percentage = 0.0
   
-              percentages[(mutation_class, frequency_bin)] = percentage
+              percentages[
+                  (mutation_class, frequency_bin)
+              ] = percentage
   
       return percentages
   
@@ -203,7 +335,9 @@
       )
   
       if not paths:
-          print(f"ADVERTENCIA: no hay archivos para {file_pattern}")
+          print(
+              f"ADVERTENCIA: no hay archivos para {file_pattern}"
+          )
           return None
   
       replicate_percentages = []
@@ -213,18 +347,31 @@
           f"\n  {file_pattern}"
       )
   
-      for number, path in enumerate(paths, start=1):
+      for number, path in enumerate(
+          paths,
+          start=1,
+      ):
           counts = count_one_file(path)
-          percentages = counts_to_percentages(counts)
-          replicate_percentages.append(percentages)
+  
+          percentages = counts_to_percentages(
+              counts
+          )
+  
+          replicate_percentages.append(
+              percentages
+          )
   
           if number % 10 == 0 or number == len(paths):
-              print(f"  {number}/{len(paths)} archivos procesados")
+              print(
+                  f"  {number}/{len(paths)} archivos procesados"
+              )
   
       summary = {}
   
       for mutation_class in MUTATION_CLASSES:
+  
           for frequency_bin in FREQUENCY_LABELS:
+  
               values = np.array(
                   [
                       replicate[
@@ -235,18 +382,32 @@
                   dtype=float,
               )
   
-              mean = float(np.mean(values))
+              mean = float(
+                  np.mean(values)
+              )
   
               if len(values) > 1:
-                  sd = float(np.std(values, ddof=1))
-                  se = sd / math.sqrt(len(values))
+                  sd = float(
+                      np.std(
+                          values,
+                          ddof=1,
+                      )
+                  )
+  
+                  se = sd / math.sqrt(
+                      len(values)
+                  )
+  
                   ci95 = 1.96 * se
+  
               else:
                   sd = 0.0
                   se = 0.0
                   ci95 = 0.0
   
-              summary[(mutation_class, frequency_bin)] = {
+              summary[
+                  (mutation_class, frequency_bin)
+              ] = {
                   "mean": mean,
                   "sd": sd,
                   "se": se,
@@ -262,10 +423,20 @@
   # =============================================================================
   
   def save_summary_table(summary, label):
-      output_file = OUTPUT_DIR / f"SFS_percent_summary_{label}.tsv"
+      output_file = (
+          OUTPUT_DIR
+          / f"SFS_percent_summary_{label}.tsv"
+      )
   
-      with output_file.open("w", newline="") as handle:
-          writer = csv.writer(handle, delimiter="\t")
+      with output_file.open(
+          "w",
+          newline="",
+      ) as handle:
+  
+          writer = csv.writer(
+              handle,
+              delimiter="\t",
+          )
   
           writer.writerow(
               [
@@ -281,8 +452,12 @@
           )
   
           for frequency_bin in FREQUENCY_LABELS:
+  
               for mutation_class in MUTATION_CLASSES:
-                  values = summary[(mutation_class, frequency_bin)]
+  
+                  values = summary[
+                      (mutation_class, frequency_bin)
+                  ]
   
                   writer.writerow(
                       [
@@ -297,7 +472,9 @@
                       ]
                   )
   
-      print(f"Tabla escrita: {output_file}")
+      print(
+          f"Tabla escrita: {output_file}"
+      )
   
   
   # =============================================================================
@@ -305,16 +482,24 @@
   # =============================================================================
   
   def plot_grouped_bars(summary, title, output_name):
-      x = np.arange(len(FREQUENCY_LABELS))
+      x = np.arange(
+          len(FREQUENCY_LABELS)
+      )
   
       total_width = 0.84
       bar_width = total_width / len(MUTATION_CLASSES)
   
-      fig, ax = plt.subplots(figsize=(15, 8))
+      fig, ax = plt.subplots(
+          figsize=(15, 8)
+      )
   
       all_positive_values = []
+      all_upper_values = []
   
-      for class_index, mutation_class in enumerate(MUTATION_CLASSES):
+      for class_index, mutation_class in enumerate(
+          MUTATION_CLASSES
+      ):
+  
           means = np.array(
               [
                   summary[
@@ -339,12 +524,20 @@
               means[means > 0].tolist()
           )
   
+          upper_values = means + ci95
+  
+          all_upper_values.extend(
+              upper_values[
+                  upper_values > 0
+              ].tolist()
+          )
+  
           offset = (
               class_index
               - (len(MUTATION_CLASSES) - 1) / 2
           ) * bar_width
   
-          bars = ax.bar(
+          ax.bar(
               x + offset,
               means,
               width=bar_width,
@@ -360,49 +553,33 @@
               linewidth=0.35,
           )
   
-          # Etiquetas porcentuales por encima de la barra y del IC.
-          for bar, mean, error in zip(bars, means, ci95):
-              if mean <= 0:
-                  continue
   
-              label_y = mean + error
-  
-              # En escala log, multiplicamos la posición vertical.
-              if USE_LOG_SCALE:
-                  label_y *= 1.18
-              else:
-                  label_y += max(0.4, mean * 0.04)
-  
-              if mean >= 10:
-                  label = f"{mean:.1f}%"
-              elif mean >= 1:
-                  label = f"{mean:.2f}%"
-              else:
-                  label = f"{mean:.3f}%"
-  
-              ax.text(
-                  bar.get_x() + bar.get_width() / 2,
-                  label_y,
-                  label,
-                  ha="center",
-                  va="bottom",
-                  fontsize=7,
-                  rotation=90,
-                  clip_on=False,
-              )
+      # -------------------------------------------------------------------------
+      # EJE X
+      # -------------------------------------------------------------------------
   
       ax.set_xticks(x)
+  
       ax.set_xticklabels(
-          [f"{frequency:g}" for frequency in FREQUENCY_LABELS]
+          [
+              f"{frequency:g}"
+              for frequency in FREQUENCY_LABELS
+          ]
       )
   
       ax.set_xlabel(
           "Population frequency",
           fontsize=12,
+          labelpad=8,
       )
   
+  
+      # -------------------------------------------------------------------------
+      # EJE Y
+      # -------------------------------------------------------------------------
+  
       ax.set_ylabel(
-          "Percentage of variants within each class(%)",
+          "Percentage of variants within each class",
           fontsize=12,
       )
   
@@ -413,61 +590,183 @@
       )
   
       if USE_LOG_SCALE:
+  
           ax.set_yscale("log")
   
           if all_positive_values:
-              minimum_positive = min(all_positive_values)
   
-              # Evita valores cero en escala log.
-              lower_limit = max(
-                  minimum_positive / 4,
-                  0.001,
+              minimum_positive = min(
+                  all_positive_values
               )
   
-              upper_limit = max(all_positive_values) * 2.5
+              maximum_upper = max(
+                  all_upper_values
+              )
+  
+              # Marca inmediatamente inferior al menor valor.
+              lower_reference = previous_available_tick(
+                  minimum_positive
+              )
+  
+              # Se deja algo de espacio inferior para evitar que la barra
+              # coincida exactamente con el borde.
+              lower_limit = max(
+                  lower_reference * 0.90,
+                  PERCENTAGE_TICKS[0],
+              )
+  
+              # Marca inmediatamente superior al máximo valor + IC.
+              #
+              # Ejemplo:
+              # máximo = 64 %
+              # límite superior = 70 %
+              upper_limit = next_available_tick(
+                  maximum_upper
+              )
   
               ax.set_ylim(
                   lower_limit,
                   upper_limit,
               )
   
+              visible_ticks = [
+                  tick
+                  for tick in PERCENTAGE_TICKS
+                  if lower_reference <= tick <= upper_limit
+              ]
+  
+              ax.yaxis.set_major_locator(
+                  FixedLocator(
+                      visible_ticks
+                  )
+              )
+  
+              ax.yaxis.set_major_formatter(
+                  FuncFormatter(
+                      format_percentage_tick
+                  )
+              )
+  
+              # Todas las marcas visibles son controladas explícitamente.
+              ax.yaxis.set_minor_locator(
+                  NullLocator()
+              )
+  
+      else:
+  
+          maximum_upper = max(
+              all_upper_values
+          )
+  
+          upper_limit = next_available_tick(
+              maximum_upper
+          )
+  
+          ax.set_ylim(
+              0,
+              upper_limit,
+          )
+  
+          visible_ticks = [
+              tick
+              for tick in PERCENTAGE_TICKS
+              if 0 < tick <= upper_limit
+          ]
+  
+          ax.yaxis.set_major_locator(
+              FixedLocator(
+                  visible_ticks
+              )
+          )
+  
+          ax.yaxis.set_major_formatter(
+              FuncFormatter(
+                  format_percentage_tick
+              )
+          )
+  
+  
+      # -------------------------------------------------------------------------
+      # LEYENDA DEBAJO DEL EJE X
+      # -------------------------------------------------------------------------
+  
       ax.legend(
           title="Class",
-          ncol=3,
+          ncol=len(MUTATION_CLASSES),
           frameon=False,
-          loc="upper right",
+          loc="upper center",
+          bbox_to_anchor=(0.5, -0.16),
+          columnspacing=1.5,
+          handlelength=1.8,
+          fontsize=10,
+          title_fontsize=11,
       )
+  
+  
+      # -------------------------------------------------------------------------
+      # CUADRÍCULA
+      # -------------------------------------------------------------------------
   
       ax.grid(
           axis="y",
-          which="both",
-          alpha=0.22,
-          linewidth=0.7,
+          which="major",
+          alpha=0.30,
+          linewidth=0.75,
       )
+  
+      ax.set_axisbelow(True)
   
       ax.spines["top"].set_visible(False)
       ax.spines["right"].set_visible(False)
   
-      fig.tight_layout()
+      ax.tick_params(
+          axis="both",
+          which="major",
+          labelsize=10,
+      )
   
-      # -------------------------------------------------------------------
-      # Guardar en PNG (rasterizado, para uso rápido) y en SVG (vectorial,
-      # ideal para incluir en la tesis sin pérdida de calidad al escalar).
-      # -------------------------------------------------------------------
+  
+      # -------------------------------------------------------------------------
+      # DISTRIBUCIÓN DE ESPACIO
+      # -------------------------------------------------------------------------
+  
+      # Se reserva espacio inferior para la leyenda.
+      fig.subplots_adjust(
+          left=0.08,
+          right=0.98,
+          top=0.92,
+          bottom=0.23,
+      )
+  
+  
+      # -------------------------------------------------------------------------
+      # GUARDAR
+      # -------------------------------------------------------------------------
+  
       png_path = OUTPUT_DIR / output_name
+  
       fig.savefig(
           png_path,
           dpi=300,
           bbox_inches="tight",
       )
-      print(f"Figura escrita: {png_path}")
   
-      svg_path = png_path.with_suffix(".svg")
+      print(
+          f"Figura escrita: {png_path}"
+      )
+  
+      svg_path = png_path.with_suffix(
+          ".svg"
+      )
+  
       fig.savefig(
           svg_path,
           bbox_inches="tight",
       )
-      print(f"Figura escrita: {svg_path}")
+  
+      print(
+          f"Figura escrita: {svg_path}"
+      )
   
       plt.close(fig)
   
@@ -520,14 +819,32 @@
   ]
   
   
+  # =============================================================================
+  # EJECUCIÓN
+  # =============================================================================
+  
   def main():
-      print(f"Entrada: {INPUT_DIR}")
-      print(f"Salida:  {OUTPUT_DIR}")
-      print(f"Solo ancestrales: {ANCESTRAL_ONLY}")
-      print(f"Escala logarítmica: {USE_LOG_SCALE}")
+      print(
+          f"Entrada: {INPUT_DIR}"
+      )
+  
+      print(
+          f"Salida:  {OUTPUT_DIR}"
+      )
+  
+      print(
+          f"Solo ancestrales: {ANCESTRAL_ONLY}"
+      )
+  
+      print(
+          f"Escala logarítmica: {USE_LOG_SCALE}"
+      )
   
       for dataset in DATASETS:
-          summary = summarize_files(dataset["pattern"])
+  
+          summary = summarize_files(
+              dataset["pattern"]
+          )
   
           if summary is None:
               continue
@@ -543,7 +860,9 @@
               f"SFS_percent_log_{dataset['label']}.png",
           )
   
-      print("\nAnálisis terminado.")
+      print(
+          "\nAnálisis terminado."
+      )
   
   
   if __name__ == "__main__":
