@@ -1,0 +1,852 @@
+1) SFS at 1045 carrier frequency >70%
+--------------------------------------
+
+.. code-block:: bash
+
+    nano SFS10450.py
+
+.. code-block:: bash
+
+
+  from pathlib import Path
+  import re
+  
+  import numpy as np
+  import pandas as pd
+  import matplotlib.pyplot as plt
+  
+  
+  # ============================================================
+  # CONFIGURACIÓN
+  # ============================================================
+  
+  INPUT_DIR = Path(
+      "/lustre/scratch/mhoyosro/project1/SLIM/"
+      "entendiendo11_output/analisis"
+  )
+  
+  OUTPUT_DIR = INPUT_DIR / "high_frequency_ancestral_sfs"
+  OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+  
+  # Generación en la que se determina qué TEs terminaron en alta frecuencia.
+  FINAL_GENERATION = 5000
+  
+  # Generación en la que se reconstruirá su SFS.
+  TARGET_GENERATION = 1045
+  
+  # Criterio para definir un TE de alta frecuencia al final.
+  FINAL_FREQUENCY_THRESHOLD = 0.70
+  
+  # Intervalos del SFS.
+  # El último intervalo incluye frecuencia 1.0.
+  SFS_EDGES = np.array([
+      0.00,
+      0.01,
+      0.05,
+      0.10,
+      0.20,
+      0.30,
+      0.40,
+      0.50,
+      0.70,
+      0.90,
+      1.0000001
+  ])
+  
+  SFS_LABELS = [
+      "0–0.01",
+      "0.01–0.05",
+      "0.05–0.10",
+      "0.10–0.20",
+      "0.20–0.30",
+      "0.30–0.40",
+      "0.40–0.50",
+      "0.50–0.70",
+      "0.70–0.90",
+      "0.90–1.00"
+  ]
+  
+  TE_CLASSES = [
+      "DNA_TE",
+      "RNA_TE",
+      "LTR_TE",
+      "SINE_TE"
+  ]
+  
+  POPULATIONS = ["p2", "p3", "p4"]
+  
+  CLASS_COLORS = {
+      "DNA_TE": "#E7B84B",
+      "RNA_TE": "#D95F5F",
+      "LTR_TE": "#9564B8",
+      "SINE_TE": "#4C9A68"
+  }
+  
+  
+  # ============================================================
+  # FUNCIONES AUXILIARES
+  # ============================================================
+  
+  def standardize_columns(df: pd.DataFrame) -> pd.DataFrame:
+      """
+      Normaliza nombres de columnas para tolerar pequeñas diferencias
+      entre archivos.
+      """
+  
+      rename_candidates = {
+          "Generation": "generation",
+          "generation": "generation",
+          "gen": "generation",
+  
+          "Population": "population",
+          "population": "population",
+          "pop": "population",
+  
+          "TE_Type": "te_class",
+          "TE_type": "te_class",
+          "TE_Class": "te_class",
+          "Class": "te_class",
+          "class": "te_class",
+          "te_class": "te_class",
+  
+          "tag": "tag",
+          "Tag": "tag",
+          "TE_tag": "tag",
+  
+          "carrier_frequency": "carrier_frequency",
+          "Carrier_Frequency": "carrier_frequency",
+          "Final_Carrier_Frequency": "carrier_frequency",
+          "frequency": "carrier_frequency"
+      }
+  
+      df = df.rename(
+          columns={
+              col: rename_candidates[col]
+              for col in df.columns
+              if col in rename_candidates
+          }
+      )
+  
+      required = {
+          "generation",
+          "population",
+          "te_class",
+          "tag",
+          "carrier_frequency"
+      }
+  
+      missing = required.difference(df.columns)
+  
+      if missing:
+          raise ValueError(
+              "Faltan columnas obligatorias: "
+              f"{sorted(missing)}\n"
+              f"Columnas disponibles: {list(df.columns)}"
+          )
+  
+      df["generation"] = pd.to_numeric(
+          df["generation"],
+          errors="coerce"
+      )
+  
+      df["carrier_frequency"] = pd.to_numeric(
+          df["carrier_frequency"],
+          errors="coerce"
+      )
+  
+      df["tag"] = df["tag"].astype(str)
+      df["population"] = df["population"].astype(str)
+      df["te_class"] = df["te_class"].astype(str)
+  
+      df = df.dropna(
+          subset=[
+              "generation",
+              "carrier_frequency",
+              "tag",
+              "population",
+              "te_class"
+          ]
+      )
+  
+      df["generation"] = df["generation"].astype(int)
+  
+      return df
+  
+  
+  def normalize_te_class(value: str) -> str:
+      """
+      Convierte distintos nombres posibles a las cuatro clases usadas
+      en la figura.
+      """
+  
+      text = str(value).strip().upper()
+  
+      mapping = {
+          "DNA": "DNA_TE",
+          "DNA_TE": "DNA_TE",
+          "DNA TRANSPOSON": "DNA_TE",
+          "DNA_TRANSPOSON": "DNA_TE",
+  
+          "RNA": "RNA_TE",
+          "RNA_TE": "RNA_TE",
+          "RNA_AUTO": "RNA_TE",
+          "RNA_NONAUTO": "RNA_TE",
+  
+          "LTR": "LTR_TE",
+          "LTR_TE": "LTR_TE",
+          "LTR_AUTO": "LTR_TE",
+          "LTR_NONAUTO": "LTR_TE",
+  
+          "SINE": "SINE_TE",
+          "SINE_TE": "SINE_TE"
+      }
+  
+      return mapping.get(text, text)
+  
+  
+  def extract_replicate_id(path: Path) -> int:
+      """
+      Extrae el número de réplica del nombre del archivo.
+      Acepta nombres como rep1, rep_1, replicate12, etc.
+      """
+  
+      match = re.search(
+          r"(?:rep|replicate)[_-]?(\d+)",
+          path.stem,
+          flags=re.IGNORECASE
+      )
+  
+      if not match:
+          raise ValueError(
+              f"No pude extraer la réplica de: {path.name}"
+          )
+  
+      return int(match.group(1))
+  
+  
+  def read_all_tables(input_dir: Path) -> pd.DataFrame:
+      """
+      Lee todos los CSV/TSV encontrados en INPUT_DIR.
+      """
+  
+      files = sorted(
+          list(input_dir.glob("*.csv"))
+          + list(input_dir.glob("*.tsv"))
+          + list(input_dir.glob("*.txt"))
+      )
+  
+      if not files:
+          raise FileNotFoundError(
+              f"No se encontraron archivos en {input_dir}"
+          )
+  
+      frames = []
+  
+      for path in files:
+          try:
+              separator = "\t" if path.suffix in {".tsv", ".txt"} else ","
+  
+              df = pd.read_csv(
+                  path,
+                  sep=separator,
+                  low_memory=False
+              )
+  
+              df = standardize_columns(df)
+              df["replicate"] = extract_replicate_id(path)
+              df["source_file"] = path.name
+  
+              frames.append(df)
+  
+              print(
+                  f"Leído: {path.name} "
+                  f"({len(df):,} registros)"
+              )
+  
+          except Exception as error:
+              print(
+                  f"ADVERTENCIA: se omitió {path.name}: {error}"
+              )
+  
+      if not frames:
+          raise RuntimeError(
+              "Ningún archivo pudo leerse con el formato esperado."
+          )
+  
+      combined = pd.concat(
+          frames,
+          ignore_index=True
+      )
+  
+      combined["te_class"] = combined["te_class"].map(
+          normalize_te_class
+      )
+  
+      combined = combined[
+          combined["te_class"].isin(TE_CLASSES)
+      ].copy()
+  
+      return combined
+  
+  
+  # ============================================================
+  # IDENTIFICACIÓN DE LOS TEs QUE TERMINAN EN ALTA FRECUENCIA
+  # ============================================================
+  
+  def identify_final_high_frequency_tes(
+      df: pd.DataFrame
+  ) -> pd.DataFrame:
+      """
+      Identifica los TEs que presentan frecuencia final >= 0.70.
+  
+      La identidad se define mediante:
+          réplica + población + clase + tag
+      """
+  
+      final_df = df[
+          df["generation"] == FINAL_GENERATION
+      ].copy()
+  
+      if final_df.empty:
+          raise ValueError(
+              f"No existen registros para la generación "
+              f"{FINAL_GENERATION}."
+          )
+  
+      # En caso de registros duplicados para un tag, conserva el último.
+      final_df = (
+          final_df
+          .sort_values("generation")
+          .drop_duplicates(
+              subset=[
+                  "replicate",
+                  "population",
+                  "te_class",
+                  "tag"
+              ],
+              keep="last"
+          )
+      )
+  
+      high_frequency = final_df[
+          final_df["carrier_frequency"]
+          >= FINAL_FREQUENCY_THRESHOLD
+      ].copy()
+  
+      high_frequency = high_frequency.rename(
+          columns={
+              "carrier_frequency":
+              "final_carrier_frequency"
+          }
+      )
+  
+      columns_to_keep = [
+          "replicate",
+          "population",
+          "te_class",
+          "tag",
+          "final_carrier_frequency"
+      ]
+  
+      high_frequency = high_frequency[columns_to_keep]
+  
+      print(
+          "\nTEs con frecuencia final "
+          f">= {FINAL_FREQUENCY_THRESHOLD:.2f}: "
+          f"{len(high_frequency):,}"
+      )
+  
+      return high_frequency
+  
+  
+  # ============================================================
+  # RECUPERACIÓN DE LA FRECUENCIA ANCESTRAL
+  # ============================================================
+  
+  def recover_target_generation_frequencies(
+      df: pd.DataFrame,
+      selected_tes: pd.DataFrame
+  ) -> pd.DataFrame:
+      """
+      Recupera, para los TEs seleccionados por su estado final,
+      la frecuencia que tenían en TARGET_GENERATION.
+      """
+  
+      target_df = df[
+          df["generation"] == TARGET_GENERATION
+      ].copy()
+  
+      if target_df.empty:
+          raise ValueError(
+              f"No existen registros para la generación "
+              f"{TARGET_GENERATION}."
+          )
+  
+      target_df = target_df[
+          [
+              "replicate",
+              "population",
+              "te_class",
+              "tag",
+              "carrier_frequency"
+          ]
+      ].copy()
+  
+      target_df = target_df.rename(
+          columns={
+              "carrier_frequency":
+              "target_carrier_frequency"
+          }
+      )
+  
+      merged = selected_tes.merge(
+          target_df,
+          on=[
+              "replicate",
+              "population",
+              "te_class",
+              "tag"
+          ],
+          how="left",
+          validate="one_to_one"
+      )
+  
+      missing = merged[
+          "target_carrier_frequency"
+      ].isna().sum()
+  
+      if missing:
+          print(
+              f"\nADVERTENCIA: {missing:,} TEs de alta frecuencia "
+              f"final no aparecen en la generación "
+              f"{TARGET_GENERATION}."
+          )
+  
+          print(
+              "Esto puede ocurrir si surgieron después de esa generación."
+          )
+  
+      # Un TE ausente en la generación ancestral puede interpretarse como
+      # frecuencia cero, siempre que la ausencia signifique que aún no existía.
+      merged["present_at_target"] = (
+          merged["target_carrier_frequency"].notna()
+      )
+  
+      merged["target_carrier_frequency"] = (
+          merged["target_carrier_frequency"].fillna(0.0)
+      )
+  
+      return merged
+  
+  
+  # ============================================================
+  # CONSTRUCCIÓN DEL SFS
+  # ============================================================
+  
+  def assign_sfs_bin(frequencies: pd.Series) -> pd.Categorical:
+      """
+      Asigna cada frecuencia a un intervalo del SFS.
+      """
+  
+      return pd.cut(
+          frequencies,
+          bins=SFS_EDGES,
+          labels=SFS_LABELS,
+          include_lowest=True,
+          right=False,
+          ordered=True
+      )
+  
+  
+  def calculate_sfs_per_replicate(
+      tracked_tes: pd.DataFrame
+  ) -> pd.DataFrame:
+      """
+      Calcula el porcentaje de TEs de alta frecuencia final que
+      pertenecían a cada intervalo en TARGET_GENERATION.
+  
+      El denominador es el total de TEs seleccionados dentro de cada
+      réplica, población y clase.
+      """
+  
+      data = tracked_tes.copy()
+  
+      data["sfs_bin"] = assign_sfs_bin(
+          data["target_carrier_frequency"]
+      )
+  
+      counts = (
+          data
+          .groupby(
+              [
+                  "replicate",
+                  "population",
+                  "te_class",
+                  "sfs_bin"
+              ],
+              observed=False
+          )
+          .size()
+          .reset_index(name="n_tes")
+      )
+  
+      totals = (
+          data
+          .groupby(
+              [
+                  "replicate",
+                  "population",
+                  "te_class"
+              ]
+          )
+          .size()
+          .reset_index(name="total_selected_tes")
+      )
+  
+      counts = counts.merge(
+          totals,
+          on=[
+              "replicate",
+              "population",
+              "te_class"
+          ],
+          how="left"
+      )
+  
+      counts["percentage"] = (
+          100.0
+          * counts["n_tes"]
+          / counts["total_selected_tes"]
+      )
+  
+      return counts
+  
+  
+  def summarize_across_replicates(
+      replicate_sfs: pd.DataFrame
+  ) -> pd.DataFrame:
+      """
+      Resume el SFS entre réplicas mediante media, desviación estándar
+      y error estándar.
+      """
+  
+      summary = (
+          replicate_sfs
+          .groupby(
+              [
+                  "population",
+                  "te_class",
+                  "sfs_bin"
+              ],
+              observed=False
+          )
+          .agg(
+              mean_percentage=("percentage", "mean"),
+              sd_percentage=("percentage", "std"),
+              n_replicates=("replicate", "nunique")
+          )
+          .reset_index()
+      )
+  
+      summary["se_percentage"] = (
+          summary["sd_percentage"]
+          / np.sqrt(summary["n_replicates"])
+      )
+  
+      summary["sfs_bin"] = pd.Categorical(
+          summary["sfs_bin"],
+          categories=SFS_LABELS,
+          ordered=True
+      )
+  
+      return summary.sort_values(
+          ["population", "sfs_bin", "te_class"]
+      )
+  
+  
+  # ============================================================
+  # FIGURA
+  # ============================================================
+  
+  def plot_high_frequency_ancestral_sfs(
+      summary: pd.DataFrame
+  ) -> None:
+      """
+      Produce una figura con un panel por población.
+      Solo se representan los TEs que terminan con frecuencia >= 0.70.
+      """
+  
+      fig, axes = plt.subplots(
+          nrows=1,
+          ncols=3,
+          figsize=(18, 6),
+          sharey=True
+      )
+  
+      x = np.arange(len(SFS_LABELS))
+      n_classes = len(TE_CLASSES)
+      total_width = 0.82
+      bar_width = total_width / n_classes
+  
+      offsets = (
+          np.arange(n_classes)
+          - (n_classes - 1) / 2
+      ) * bar_width
+  
+      for axis, population in zip(axes, POPULATIONS):
+  
+          pop_data = summary[
+              summary["population"] == population
+          ]
+  
+          for class_index, te_class in enumerate(TE_CLASSES):
+  
+              class_data = (
+                  pop_data[
+                      pop_data["te_class"] == te_class
+                  ]
+                  .set_index("sfs_bin")
+                  .reindex(SFS_LABELS)
+              )
+  
+              means = (
+                  class_data["mean_percentage"]
+                  .fillna(0.0)
+                  .to_numpy()
+              )
+  
+              errors = (
+                  class_data["se_percentage"]
+                  .fillna(0.0)
+                  .to_numpy()
+              )
+  
+              axis.bar(
+                  x + offsets[class_index],
+                  means,
+                  width=bar_width,
+                  yerr=errors,
+                  capsize=2,
+                  label=te_class,
+                  color=CLASS_COLORS[te_class],
+                  edgecolor="black",
+                  linewidth=0.4
+              )
+  
+          axis.set_title(
+              population,
+              fontsize=14
+          )
+  
+          axis.set_xticks(x)
+          axis.set_xticklabels(
+              SFS_LABELS,
+              rotation=45,
+              ha="right"
+          )
+  
+          axis.set_xlabel(
+              f"Carrier frequency at generation {TARGET_GENERATION}"
+          )
+  
+          axis.grid(
+              axis="y",
+              alpha=0.25
+          )
+  
+      axes[0].set_ylabel(
+          "Percentage of final high-frequency TEs"
+      )
+  
+      fig.suptitle(
+          "Ancestral frequency spectrum of TEs that reached "
+          f"final carrier frequency ≥ {FINAL_FREQUENCY_THRESHOLD:.0%}",
+          fontsize=16,
+          y=0.98
+      )
+  
+      handles, labels = axes[0].get_legend_handles_labels()
+  
+      fig.legend(
+          handles,
+          labels,
+          title="TE class",
+          loc="lower center",
+          ncol=4,
+          frameon=False,
+          bbox_to_anchor=(0.5, -0.03)
+      )
+  
+      fig.tight_layout(
+          rect=[0, 0.10, 1, 0.94]
+      )
+  
+      base_name = (
+          f"ancestral_SFS_t{TARGET_GENERATION}_"
+          f"TEs_final_freq_ge_{FINAL_FREQUENCY_THRESHOLD:.2f}"
+      )
+  
+      for extension in ["png", "pdf", "svg"]:
+          output_path = OUTPUT_DIR / f"{base_name}.{extension}"
+  
+          fig.savefig(
+              output_path,
+              dpi=400,
+              bbox_inches="tight"
+          )
+  
+          print(f"Guardado: {output_path}")
+  
+      plt.close(fig)
+  
+  
+  # ============================================================
+  # TABLAS DE CONTROL
+  # ============================================================
+  
+  def create_quality_control_tables(
+      tracked_tes: pd.DataFrame
+  ) -> None:
+      """
+      Genera tablas para comprobar cuántos TEs fueron seleccionados
+      y cuántos ya existían en la generación ancestral.
+      """
+  
+      counts = (
+          tracked_tes
+          .groupby(
+              [
+                  "replicate",
+                  "population",
+                  "te_class"
+              ]
+          )
+          .agg(
+              selected_final_high_frequency_tes=("tag", "nunique"),
+              present_at_target=("present_at_target", "sum"),
+              mean_final_frequency=(
+                  "final_carrier_frequency",
+                  "mean"
+              ),
+              mean_target_frequency=(
+                  "target_carrier_frequency",
+                  "mean"
+              )
+          )
+          .reset_index()
+      )
+  
+      counts["absent_at_target"] = (
+          counts["selected_final_high_frequency_tes"]
+          - counts["present_at_target"]
+      )
+  
+      counts.to_csv(
+          OUTPUT_DIR / "quality_control_by_replicate.csv",
+          index=False
+      )
+  
+      overall = (
+          tracked_tes
+          .groupby(
+              ["population", "te_class"]
+          )
+          .agg(
+              n_unique_tags=("tag", "nunique"),
+              n_records=("tag", "size"),
+              proportion_present_at_target=(
+                  "present_at_target",
+                  "mean"
+              ),
+              mean_final_frequency=(
+                  "final_carrier_frequency",
+                  "mean"
+              ),
+              mean_target_frequency=(
+                  "target_carrier_frequency",
+                  "mean"
+              )
+          )
+          .reset_index()
+      )
+  
+      overall.to_csv(
+          OUTPUT_DIR / "quality_control_overall.csv",
+          index=False
+      )
+  
+  
+  # ============================================================
+  # EJECUCIÓN
+  # ============================================================
+  
+  def main() -> None:
+  
+      print("Leyendo tablas...")
+      all_data = read_all_tables(INPUT_DIR)
+  
+      print(
+          f"\nRegistros totales de TEs: "
+          f"{len(all_data):,}"
+      )
+  
+      print("\nIdentificando TEs de alta frecuencia final...")
+      selected_tes = identify_final_high_frequency_tes(
+          all_data
+      )
+  
+      selected_tes.to_csv(
+          OUTPUT_DIR / "selected_final_high_frequency_tes.csv",
+          index=False
+      )
+  
+      print(
+          f"\nRecuperando frecuencias en t="
+          f"{TARGET_GENERATION}..."
+      )
+  
+      tracked_tes = recover_target_generation_frequencies(
+          all_data,
+          selected_tes
+      )
+  
+      tracked_tes.to_csv(
+          OUTPUT_DIR
+          / f"tracked_high_frequency_tes_at_t{TARGET_GENERATION}.csv",
+          index=False
+      )
+  
+      create_quality_control_tables(
+          tracked_tes
+      )
+  
+      print("\nCalculando SFS por réplica...")
+      replicate_sfs = calculate_sfs_per_replicate(
+          tracked_tes
+      )
+  
+      replicate_sfs.to_csv(
+          OUTPUT_DIR / "SFS_by_replicate.csv",
+          index=False
+      )
+  
+      print("\nResumiendo entre réplicas...")
+      summary = summarize_across_replicates(
+          replicate_sfs
+      )
+  
+      summary.to_csv(
+          OUTPUT_DIR / "SFS_summary_across_replicates.csv",
+          index=False
+      )
+  
+      print("\nProduciendo figura...")
+      plot_high_frequency_ancestral_sfs(
+          summary
+      )
+  
+      print("\nAnálisis terminado correctamente.")
+  
+  
+  if __name__ == "__main__":
+      main()
