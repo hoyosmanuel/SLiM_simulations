@@ -560,7 +560,7 @@
 
 .. code-block:: bash
 
-    nano merge_ancestral_sfs_replicates.p
+    nano merge_ancestral_sfs_replicates.py
 
 .. code-block:: bash
 
