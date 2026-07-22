@@ -1,1 +1,1321 @@
+1) SFS at 1046 carrier frequency >70% for one rep
+--------------------------------------------------
 
+.. code-block:: bash
+
+    nano process_one_rep_founding_sfs.py
+
+.. code-block:: bash
+
+  #!/usr/bin/env python3
+  """
+  process_one_rep_founding_sfs.py
+  
+  Procesa UNA sola réplica y reconstruye el SFS fundacional
+  inmediatamente después de la trifurcación.
+  
+  Flujo:
+  1. Lee un CSV grande por chunks.
+  2. En generación 5000 selecciona los TEs de p2, p3 y p4 con
+     CARRIER_FREQ >= 0.70.
+  3. Clasifica esos TEs según su frecuencia final:
+        0.7-0.8
+        0.8-0.9
+        0.9-1.0
+        fixed
+  4. Busca cada TE en la MISMA población descendiente en generación 1046:
+        final p2 -> p2 en 1046
+        final p3 -> p3 en 1046
+        final p4 -> p4 en 1046
+  5. Construye el SFS fundacional para cada réplica.
+  6. Guarda tablas compactas para combinar posteriormente las réplicas.
+  """
+  
+  from __future__ import annotations
+  
+  import argparse
+  import sys
+  from pathlib import Path
+  
+  import numpy as np
+  import pandas as pd
+  
+  
+  FINAL_POPULATIONS = ("p2", "p3", "p4")
+  
+  FINAL_CATEGORY_ORDER = (
+      "0.7-0.8",
+      "0.8-0.9",
+      "0.9-1.0",
+      "fixed",
+  )
+  
+  SFS_BIN_EDGES = np.array(
+      [
+          0.00,
+          0.01,
+          0.05,
+          0.10,
+          0.20,
+          0.30,
+          0.40,
+          0.50,
+          0.70,
+          0.90,
+          1.0000001,
+      ],
+      dtype=float,
+  )
+  
+  SFS_BIN_LABELS = (
+      "0-0.01",
+      "0.01-0.05",
+      "0.05-0.10",
+      "0.10-0.20",
+      "0.20-0.30",
+      "0.30-0.40",
+      "0.40-0.50",
+      "0.50-0.70",
+      "0.70-0.90",
+      "0.90-1.00",
+  )
+  
+  
+  def parse_args() -> argparse.Namespace:
+      parser = argparse.ArgumentParser()
+  
+      parser.add_argument(
+          "--input",
+          type=Path,
+          required=True,
+      )
+  
+      parser.add_argument(
+          "--replicate",
+          type=int,
+          required=True,
+      )
+  
+      parser.add_argument(
+          "--output-dir",
+          type=Path,
+          required=True,
+      )
+  
+      parser.add_argument(
+          "--final-generation",
+          type=int,
+          default=5000,
+      )
+  
+      parser.add_argument(
+          "--founding-generation",
+          type=int,
+          default=1046,
+      )
+  
+      parser.add_argument(
+          "--final-threshold",
+          type=float,
+          default=0.70,
+      )
+  
+      parser.add_argument(
+          "--chunksize",
+          type=int,
+          default=500_000,
+      )
+  
+      parser.add_argument(
+          "--missing-founding-as-zero",
+          action="store_true",
+          help=(
+              "Asigna frecuencia 0 a los TEs seleccionados que no tienen "
+              "registro en su población descendiente en la generación 1046. "
+              "Por defecto, los TEs ausentes no entran en el SFS."
+          ),
+      )
+  
+      return parser.parse_args()
+  
+  
+  def parse_te_type(series: pd.Series) -> pd.DataFrame:
+      parsed = series.astype(str).str.extract(
+          r"^(DNA|RNA|LTR|SINE)_TE_(p[1-4])$",
+          flags=0,
+      )
+  
+      parsed.columns = ["te_class", "population"]
+  
+      parsed["te_class"] = (
+          parsed["te_class"]
+          .str.upper()
+      )
+  
+      parsed["population"] = (
+          parsed["population"]
+          .str.lower()
+      )
+  
+      return parsed
+  
+  
+  def assign_final_category(freq: pd.Series) -> pd.Categorical:
+      values = pd.to_numeric(
+          freq,
+          errors="coerce",
+      ).to_numpy(dtype=float)
+  
+      labels = np.full(
+          len(values),
+          None,
+          dtype=object,
+      )
+  
+      labels[
+          (values >= 0.70)
+          & (values < 0.80)
+      ] = "0.7-0.8"
+  
+      labels[
+          (values >= 0.80)
+          & (values < 0.90)
+      ] = "0.8-0.9"
+  
+      labels[
+          (values >= 0.90)
+          & (values < 1.00)
+      ] = "0.9-1.0"
+  
+      labels[
+          np.isclose(values, 1.0, atol=1e-10)
+      ] = "fixed"
+  
+      return pd.Categorical(
+          labels,
+          categories=FINAL_CATEGORY_ORDER,
+          ordered=True,
+      )
+  
+  
+  def assign_sfs_bin(freq: pd.Series) -> pd.Categorical:
+      return pd.cut(
+          freq,
+          bins=SFS_BIN_EDGES,
+          labels=SFS_BIN_LABELS,
+          include_lowest=True,
+          right=False,
+          ordered=True,
+      )
+  
+  
+  def validate_input_columns(path: Path) -> None:
+      header = pd.read_csv(
+          path,
+          nrows=0,
+      )
+  
+      required = {
+          "Generation",
+          "TE_Type",
+          "TAG",
+          "CARRIER_FREQ",
+      }
+  
+      missing = sorted(
+          required.difference(header.columns)
+      )
+  
+      if missing:
+          raise ValueError(
+              f"Faltan columnas obligatorias en {path.name}: {missing}"
+          )
+  
+  
+  def read_target_rows(
+      path: Path,
+      final_generation: int,
+      founding_generation: int,
+      chunksize: int,
+  ) -> tuple[pd.DataFrame, pd.DataFrame]:
+      """
+      Conserva únicamente:
+  
+      - generación final en p2, p3 y p4
+      - generación fundacional 1046 en p2, p3 y p4
+      """
+  
+      usecols = [
+          "Generation",
+          "TE_Type",
+          "TAG",
+          "CARRIER_FREQ",
+      ]
+  
+      final_parts: list[pd.DataFrame] = []
+      founding_parts: list[pd.DataFrame] = []
+  
+      rows_seen = 0
+  
+      reader = pd.read_csv(
+          path,
+          usecols=usecols,
+          chunksize=chunksize,
+          low_memory=False,
+      )
+  
+      for chunk_number, chunk in enumerate(reader, start=1):
+          rows_seen += len(chunk)
+  
+          chunk = chunk.rename(
+              columns={
+                  "Generation": "generation",
+                  "TE_Type": "te_type",
+                  "TAG": "tag",
+                  "CARRIER_FREQ": "carrier_frequency",
+              }
+          )
+  
+          chunk["generation"] = pd.to_numeric(
+              chunk["generation"],
+              errors="coerce",
+          )
+  
+          target = chunk[
+              chunk["generation"].isin(
+                  [
+                      final_generation,
+                      founding_generation,
+                  ]
+              )
+          ].copy()
+  
+          if target.empty:
+              if chunk_number % 10 == 0:
+                  print(
+                      f"  chunk {chunk_number}: "
+                      f"{rows_seen:,} filas revisadas"
+                  )
+              continue
+  
+          target["tag"] = pd.to_numeric(
+              target["tag"],
+              errors="coerce",
+          )
+  
+          target["carrier_frequency"] = pd.to_numeric(
+              target["carrier_frequency"],
+              errors="coerce",
+          )
+  
+          parsed = parse_te_type(
+              target["te_type"]
+          )
+  
+          target["te_class"] = parsed["te_class"]
+          target["population"] = parsed["population"]
+  
+          target = target.dropna(
+              subset=[
+                  "generation",
+                  "tag",
+                  "carrier_frequency",
+                  "te_class",
+                  "population",
+              ]
+          ).copy()
+  
+          target["generation"] = (
+              target["generation"].astype(int)
+          )
+  
+          target["tag"] = (
+              target["tag"].astype(int)
+          )
+  
+          final_piece = target[
+              (target["generation"] == final_generation)
+              & target["population"].isin(FINAL_POPULATIONS)
+          ].copy()
+  
+          founding_piece = target[
+              (target["generation"] == founding_generation)
+              & target["population"].isin(FINAL_POPULATIONS)
+          ].copy()
+  
+          if not final_piece.empty:
+              final_parts.append(final_piece)
+  
+          if not founding_piece.empty:
+              founding_parts.append(founding_piece)
+  
+          if chunk_number % 10 == 0:
+              print(
+                  f"  chunk {chunk_number}: "
+                  f"{rows_seen:,} filas revisadas"
+              )
+  
+      final = (
+          pd.concat(final_parts, ignore_index=True)
+          if final_parts
+          else pd.DataFrame()
+      )
+  
+      founding = (
+          pd.concat(founding_parts, ignore_index=True)
+          if founding_parts
+          else pd.DataFrame()
+      )
+  
+      print(f"Filas revisadas: {rows_seen:,}")
+      print(f"Filas finales conservadas: {len(final):,}")
+      print(f"Filas fundacionales conservadas: {len(founding):,}")
+  
+      return final, founding
+  
+  
+  def process_replica(args: argparse.Namespace) -> None:
+      input_path = args.input.resolve()
+      output_dir = args.output_dir.resolve()
+  
+      output_dir.mkdir(
+          parents=True,
+          exist_ok=True,
+      )
+  
+      if not input_path.exists():
+          raise FileNotFoundError(
+              f"No existe: {input_path}"
+          )
+  
+      validate_input_columns(input_path)
+  
+      print("=" * 70)
+      print(f"RÉPLICA {args.replicate}")
+      print("=" * 70)
+      print(f"Input: {input_path}")
+      print(f"Output: {output_dir}")
+      print(f"Generación final: {args.final_generation}")
+      print(f"Generación fundacional: {args.founding_generation}")
+      print(f"Chunksize: {args.chunksize:,}")
+  
+      final, founding = read_target_rows(
+          path=input_path,
+          final_generation=args.final_generation,
+          founding_generation=args.founding_generation,
+          chunksize=args.chunksize,
+      )
+  
+      if final.empty:
+          raise RuntimeError(
+              f"No se encontraron registros en generación "
+              f"{args.final_generation} para p2, p3 o p4."
+          )
+  
+      if founding.empty:
+          raise RuntimeError(
+              f"No se encontraron registros en p2, p3 o p4 en "
+              f"la generación {args.founding_generation}."
+          )
+  
+      final_key = [
+          "population",
+          "te_class",
+          "tag",
+      ]
+  
+      final = (
+          final.sort_values(final_key)
+          .drop_duplicates(
+              final_key,
+              keep="last",
+          )
+      )
+  
+      selected = final[
+          final["carrier_frequency"]
+          >= args.final_threshold
+      ].copy()
+  
+      if selected.empty:
+          raise RuntimeError(
+              f"No se encontraron TEs con frecuencia final >= "
+              f"{args.final_threshold}."
+          )
+  
+      selected = selected.rename(
+          columns={
+              "population": "final_population",
+              "carrier_frequency": "final_carrier_frequency",
+          }
+      )
+  
+      selected["final_frequency_category"] = (
+          assign_final_category(
+              selected["final_carrier_frequency"]
+          )
+      )
+  
+      selected = selected.dropna(
+          subset=["final_frequency_category"]
+      ).copy()
+  
+      selected["replicate"] = args.replicate
+  
+      # En 1046 el TAG debe buscarse en la misma población
+      # en la que fue seleccionado al final.
+      founding_key = [
+          "population",
+          "te_class",
+          "tag",
+      ]
+  
+      founding = (
+          founding.sort_values(founding_key)
+          .drop_duplicates(
+              founding_key,
+              keep="last",
+          )
+      )
+  
+      founding = founding[
+          founding_key
+          + ["carrier_frequency"]
+      ].rename(
+          columns={
+              "population": "final_population",
+              "carrier_frequency": "founding_carrier_frequency",
+          }
+      )
+  
+      merge_key = [
+          "final_population",
+          "te_class",
+          "tag",
+      ]
+  
+      tracked = selected.merge(
+          founding,
+          on=merge_key,
+          how="left",
+          validate="many_to_one",
+      )
+  
+      tracked["found_in_founding_table"] = (
+          tracked["founding_carrier_frequency"].notna()
+      )
+  
+      if args.missing_founding_as_zero:
+          tracked["founding_carrier_frequency"] = (
+              tracked["founding_carrier_frequency"]
+              .fillna(0.0)
+          )
+  
+      tracked["founding_sfs_bin"] = assign_sfs_bin(
+          tracked["founding_carrier_frequency"]
+      )
+  
+      # Por defecto, los elementos ausentes en 1046
+      # no entran en el SFS.
+      valid = tracked.dropna(
+          subset=["founding_sfs_bin"]
+      ).copy()
+  
+      grouping = [
+          "replicate",
+          "final_population",
+          "te_class",
+          "final_frequency_category",
+          "founding_sfs_bin",
+      ]
+  
+      sfs = (
+          valid.groupby(
+              grouping,
+              observed=True,
+          )
+          .size()
+          .reset_index(name="n_tes")
+      )
+  
+      totals = (
+          valid.groupby(
+              grouping[:-1],
+              observed=True,
+          )
+          .size()
+          .reset_index(
+              name="total_tes_in_group"
+          )
+      )
+  
+      sfs = sfs.merge(
+          totals,
+          on=grouping[:-1],
+          how="left",
+          validate="many_to_one",
+      )
+  
+      sfs["percentage"] = (
+          100.0
+          * sfs["n_tes"]
+          / sfs["total_tes_in_group"]
+      )
+  
+      prefix = f"rep{args.replicate:03d}"
+  
+      selected.to_csv(
+          output_dir
+          / f"{prefix}_selected_final_highfreq_TEs.csv",
+          index=False,
+      )
+  
+      tracked.to_csv(
+          output_dir
+          / f"{prefix}_tracked_founding_TEs.csv",
+          index=False,
+      )
+  
+      sfs.to_csv(
+          output_dir
+          / f"{prefix}_founding_SFS.csv",
+          index=False,
+      )
+  
+      qc = pd.DataFrame(
+          {
+              "replicate": [args.replicate],
+              "input_file": [input_path.name],
+              "final_generation": [args.final_generation],
+              "founding_generation": [args.founding_generation],
+              "n_selected": [len(selected)],
+              "n_found_founding": [
+                  int(
+                      tracked[
+                          "found_in_founding_table"
+                      ].sum()
+                  )
+              ],
+              "n_missing_founding": [
+                  int(
+                      (
+                          ~tracked[
+                              "found_in_founding_table"
+                          ]
+                      ).sum()
+                  )
+              ],
+              "missing_as_zero": [
+                  args.missing_founding_as_zero
+              ],
+          }
+      )
+  
+      qc.to_csv(
+          output_dir
+          / f"{prefix}_quality_control.csv",
+          index=False,
+      )
+  
+      done_file = output_dir / f"{prefix}.done"
+      done_file.write_text("OK\n")
+  
+      print(f"TEs seleccionados: {len(selected):,}")
+  
+      print(
+          "Encontrados en generación fundacional: "
+          f"{tracked['found_in_founding_table'].sum():,}"
+      )
+  
+      print(
+          "Ausentes en generación fundacional: "
+          f"{(~tracked['found_in_founding_table']).sum():,}"
+      )
+  
+      print(
+          "Resultado: "
+          f"{output_dir / f'{prefix}_founding_SFS.csv'}"
+      )
+  
+      print("Réplica terminada correctamente.")
+  
+  
+  def main() -> None:
+      args = parse_args()
+  
+      try:
+          process_replica(args)
+      except Exception as error:
+          print(
+              f"ERROR: {error}",
+              file=sys.stderr,
+          )
+          raise
+  
+  
+  if __name__ == "__main__":
+      main()
+
+
+2) Lanzador
+--------------------------------------------------
+
+.. code-block:: bash
+
+    nano run_founding_sfs_array.sh
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=SFS1046
+  #SBATCH --output=logs/SFS1046_%A_%a.out
+  #SBATCH --error=logs/SFS1046_%A_%a.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+  #SBATCH --cpus-per-task=1
+  #SBATCH --mem=24G
+  #SBATCH --time=24:00:00
+  #SBATCH --array=1-100%10
+  
+  set -euo pipefail
+  
+  BASE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+  INPUT_DIR="${BASE_DIR}/analisis"
+  OUTPUT_DIR="${INPUT_DIR}/founding_sfs_1046_by_replica"
+  
+  JOB_ID="24929362"
+  
+  REP="${SLURM_ARRAY_TASK_ID}"
+  INPUT_FILE="${INPUT_DIR}/tesis1_${JOB_ID}_${REP}.csv"
+  
+  cd "${BASE_DIR}"
+  
+  mkdir -p logs
+  mkdir -p "${OUTPUT_DIR}"
+  
+  . "${HOME}/conda/etc/profile.d/conda.sh"
+  conda activate biopython
+  
+  if [[ ! -f "${INPUT_FILE}" ]]; then
+      echo "ERROR: no existe ${INPUT_FILE}" >&2
+      exit 1
+  fi
+  
+  python3 -u process_one_rep_founding_sfs.py \
+      --input "${INPUT_FILE}" \
+      --replicate "${REP}" \
+      --output-dir "${OUTPUT_DIR}" \
+      --final-generation 5000 \
+      --founding-generation 1046 \
+      --final-threshold 0.70 \
+      --chunksize 500000
+
+
+3) Merger
+--------------------------------------------------
+
+.. code-block:: bash
+
+    nano merge_founding_sfs_replicates.py
+
+.. code-block:: bash
+
+  #!/usr/bin/env python3
+  """
+  merge_founding_sfs_replicates.py
+  
+  Combina los archivos producidos por
+  process_one_rep_founding_sfs.py y genera:
+  
+  - tabla unificada por réplica
+  - resumen entre réplicas
+  - controles de calidad
+  - figuras finales en PNG, PDF y SVG
+  
+  Las frecuencias representadas corresponden a p2, p3 o p4
+  inmediatamente después de la trifurcación, en generación 1046.
+  """
+  
+  from __future__ import annotations
+  
+  import argparse
+  import re
+  import sys
+  from pathlib import Path
+  
+  import matplotlib.pyplot as plt
+  import numpy as np
+  import pandas as pd
+  
+  
+  FINAL_POPULATIONS = (
+      "p2",
+      "p3",
+      "p4",
+  )
+  
+  TE_CLASSES = (
+      "DNA",
+      "RNA",
+      "LTR",
+      "SINE",
+  )
+  
+  FINAL_CATEGORY_ORDER = (
+      "0.7-0.8",
+      "0.8-0.9",
+      "0.9-1.0",
+      "fixed",
+  )
+  
+  FINAL_CATEGORY_DISPLAY = {
+      "0.7-0.8": "0.7–<0.8",
+      "0.8-0.9": "0.8–<0.9",
+      "0.9-1.0": "0.9–<1.0",
+      "fixed": "1.0",
+  }
+  
+  SFS_BIN_LABELS = (
+      "0-0.01",
+      "0.01-0.05",
+      "0.05-0.10",
+      "0.10-0.20",
+      "0.20-0.30",
+      "0.30-0.40",
+      "0.40-0.50",
+      "0.50-0.70",
+      "0.70-0.90",
+      "0.90-1.00",
+  )
+  
+  CLASS_COLORS = {
+      "DNA": "#D8C9A3",
+      "RNA": "#4E79A7",
+      "LTR": "#76B7B2",
+      "SINE": "#B07AA1",
+  }
+  
+  
+  def parse_args() -> argparse.Namespace:
+      parser = argparse.ArgumentParser()
+  
+      parser.add_argument(
+          "--input-dir",
+          type=Path,
+          required=True,
+      )
+  
+      parser.add_argument(
+          "--output-dir",
+          type=Path,
+          required=True,
+      )
+  
+      parser.add_argument(
+          "--expected-replicates",
+          type=int,
+          default=100,
+      )
+  
+      parser.add_argument(
+          "--founding-generation",
+          type=int,
+          default=1046,
+      )
+  
+      return parser.parse_args()
+  
+  
+  def rep_number(path: Path) -> int:
+      match = re.search(
+          r"rep(\d+)_founding_SFS\.csv$",
+          path.name,
+      )
+  
+      if match is None:
+          raise ValueError(
+              f"Nombre inesperado: {path.name}"
+          )
+  
+      return int(match.group(1))
+  
+  
+  def load_sfs_files(
+      input_dir: Path,
+      expected_replicates: int,
+  ) -> pd.DataFrame:
+  
+      files = sorted(
+          input_dir.glob(
+              "rep*_founding_SFS.csv"
+          ),
+          key=rep_number,
+      )
+  
+      if not files:
+          raise FileNotFoundError(
+              "No se encontraron archivos "
+              f"rep*_founding_SFS.csv en {input_dir}"
+          )
+  
+      reps_found = [
+          rep_number(path)
+          for path in files
+      ]
+  
+      expected = set(
+          range(
+              1,
+              expected_replicates + 1,
+          )
+      )
+  
+      missing = sorted(
+          expected.difference(reps_found)
+      )
+  
+      print(
+          f"Archivos SFS encontrados: {len(files)}"
+      )
+  
+      if missing:
+          print(
+              "ADVERTENCIA: faltan réplicas: "
+              + ", ".join(map(str, missing)),
+              file=sys.stderr,
+          )
+  
+      frames = [
+          pd.read_csv(path)
+          for path in files
+      ]
+  
+      combined = pd.concat(
+          frames,
+          ignore_index=True,
+      )
+  
+      required_columns = {
+          "replicate",
+          "final_population",
+          "te_class",
+          "final_frequency_category",
+          "founding_sfs_bin",
+          "n_tes",
+          "percentage",
+      }
+  
+      missing_columns = sorted(
+          required_columns.difference(
+              combined.columns
+          )
+      )
+  
+      if missing_columns:
+          raise ValueError(
+              "Faltan columnas en los archivos SFS: "
+              f"{missing_columns}"
+          )
+  
+      combined["founding_sfs_bin"] = pd.Categorical(
+          combined["founding_sfs_bin"],
+          categories=SFS_BIN_LABELS,
+          ordered=True,
+      )
+  
+      combined["final_frequency_category"] = (
+          pd.Categorical(
+              combined[
+                  "final_frequency_category"
+              ],
+              categories=FINAL_CATEGORY_ORDER,
+              ordered=True,
+          )
+      )
+  
+      return combined
+  
+  
+  def summarize(
+      combined: pd.DataFrame,
+  ) -> pd.DataFrame:
+  
+      grouping = [
+          "final_population",
+          "te_class",
+          "final_frequency_category",
+          "founding_sfs_bin",
+      ]
+  
+      result = (
+          combined.groupby(
+              grouping,
+              observed=True,
+          )
+          .agg(
+              mean_percentage=(
+                  "percentage",
+                  "mean",
+              ),
+              median_percentage=(
+                  "percentage",
+                  "median",
+              ),
+              sd_percentage=(
+                  "percentage",
+                  "std",
+              ),
+              mean_n_tes=(
+                  "n_tes",
+                  "mean",
+              ),
+              total_n_tes=(
+                  "n_tes",
+                  "sum",
+              ),
+              n_replicates=(
+                  "replicate",
+                  "nunique",
+              ),
+          )
+          .reset_index()
+      )
+  
+      result["se_percentage"] = (
+          result["sd_percentage"]
+          / np.sqrt(
+              result["n_replicates"]
+          )
+      )
+  
+      result["se_percentage"] = (
+          result["se_percentage"]
+          .fillna(0.0)
+      )
+  
+      return result
+  
+  
+  def merge_qc(
+      input_dir: Path,
+  ) -> pd.DataFrame:
+  
+      files = sorted(
+          input_dir.glob(
+              "rep*_quality_control.csv"
+          )
+      )
+  
+      if not files:
+          return pd.DataFrame()
+  
+      return pd.concat(
+          [
+              pd.read_csv(path)
+              for path in files
+          ],
+          ignore_index=True,
+      )
+  
+  
+  def plot_population_panels(
+      summary: pd.DataFrame,
+      output_dir: Path,
+      founding_generation: int,
+  ) -> None:
+  
+      x = np.arange(
+          len(SFS_BIN_LABELS)
+      )
+  
+      width = 0.80 / len(TE_CLASSES)
+  
+      offsets = (
+          np.arange(len(TE_CLASSES))
+          - (len(TE_CLASSES) - 1) / 2
+      ) * width
+  
+      for population in FINAL_POPULATIONS:
+  
+          fig, axes = plt.subplots(
+              2,
+              2,
+              figsize=(16, 10),
+              sharex=True,
+              sharey=True,
+          )
+  
+          axes = axes.ravel()
+  
+          for axis, category in zip(
+              axes,
+              FINAL_CATEGORY_ORDER,
+          ):
+  
+              panel = summary[
+                  (
+                      summary[
+                          "final_population"
+                      ]
+                      == population
+                  )
+                  & (
+                      summary[
+                          "final_frequency_category"
+                      ]
+                      == category
+                  )
+              ].copy()
+  
+              for index, te_class in enumerate(
+                  TE_CLASSES
+              ):
+  
+                  class_data = (
+                      panel[
+                          panel["te_class"]
+                          == te_class
+                      ]
+                      .set_index(
+                          "founding_sfs_bin"
+                      )
+                      .reindex(
+                          SFS_BIN_LABELS
+                      )
+                  )
+  
+                  means = (
+                      class_data[
+                          "mean_percentage"
+                      ]
+                      .fillna(0.0)
+                      .to_numpy()
+                  )
+  
+                  errors = (
+                      class_data[
+                          "se_percentage"
+                      ]
+                      .fillna(0.0)
+                      .to_numpy()
+                  )
+  
+                  axis.bar(
+                      x + offsets[index],
+                      means,
+                      width=width,
+                      yerr=errors,
+                      capsize=2,
+                      label=te_class,
+                      color=CLASS_COLORS[
+                          te_class
+                      ],
+                      edgecolor="black",
+                      linewidth=0.4,
+                  )
+  
+              display_category = (
+                  FINAL_CATEGORY_DISPLAY[
+                      category
+                  ]
+              )
+  
+              axis.set_title(
+                  "Final carrier frequency: "
+                  f"{display_category}"
+              )
+  
+              axis.set_xticks(x)
+  
+              axis.set_xticklabels(
+                  SFS_BIN_LABELS,
+                  rotation=45,
+                  ha="right",
+              )
+  
+              axis.grid(
+                  axis="y",
+                  alpha=0.25,
+              )
+  
+              axis.set_axisbelow(True)
+  
+          axes[0].set_ylabel(
+              "Percentage of variants within each TE class"
+          )
+  
+          axes[2].set_ylabel(
+              "Percentage of variants within each TE class"
+          )
+  
+          xlabel = (
+              f"Carrier frequency in {population} "
+              f"at generation {founding_generation}"
+          )
+  
+          axes[2].set_xlabel(xlabel)
+          axes[3].set_xlabel(xlabel)
+  
+          handles, labels = (
+              axes[0]
+              .get_legend_handles_labels()
+          )
+  
+          fig.legend(
+              handles,
+              labels,
+              title="TE class",
+              loc="lower center",
+              ncol=4,
+              frameon=False,
+          )
+  
+          fig.suptitle(
+              "Founding SFS of TEs ending at high frequency "
+              f"in {population}\n"
+              f"{population} immediately after the split "
+              f"(generation {founding_generation})",
+              fontsize=16,
+          )
+  
+          fig.tight_layout(
+              rect=[
+                  0,
+                  0.07,
+                  1,
+                  0.93,
+              ]
+          )
+  
+          base = output_dir / (
+              f"founding_SFS_{population}_generation_"
+              f"{founding_generation}"
+          )
+  
+          for extension in (
+              "png",
+              "pdf",
+              "svg",
+          ):
+              fig.savefig(
+                  base.with_suffix(
+                      f".{extension}"
+                  ),
+                  dpi=400,
+                  bbox_inches="tight",
+              )
+  
+          plt.close(fig)
+  
+  
+  def main() -> None:
+      args = parse_args()
+  
+      input_dir = args.input_dir.resolve()
+      output_dir = args.output_dir.resolve()
+  
+      output_dir.mkdir(
+          parents=True,
+          exist_ok=True,
+      )
+  
+      combined = load_sfs_files(
+          input_dir=input_dir,
+          expected_replicates=(
+              args.expected_replicates
+          ),
+      )
+  
+      combined.to_csv(
+          output_dir
+          / "founding_SFS_all_replicates.csv",
+          index=False,
+      )
+  
+      summary = summarize(combined)
+  
+      summary.to_csv(
+          output_dir
+          / "founding_SFS_summary_across_replicates.csv",
+          index=False,
+      )
+  
+      qc = merge_qc(input_dir)
+  
+      if not qc.empty:
+          qc.to_csv(
+              output_dir
+              / "quality_control_all_replicates.csv",
+              index=False,
+          )
+  
+      plot_population_panels(
+          summary=summary,
+          output_dir=output_dir,
+          founding_generation=(
+              args.founding_generation
+          ),
+      )
+  
+      print("=" * 70)
+      print("COMBINACIÓN TERMINADA")
+      print("=" * 70)
+  
+      print(
+          "Réplicas presentes: "
+          f"{combined['replicate'].nunique()}"
+      )
+  
+      print(f"Output: {output_dir}")
+  
+      for path in sorted(
+          output_dir.iterdir()
+      ):
+          print(f"  {path.name}")
+  
+  
+  if __name__ == "__main__":
+      main()
+
+
+4) Lanzador
+--------------------------------------------------
+
+.. code-block:: bash
+
+    nano run_merge_founding_sfs.sh
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=SFSmerge1046
+  #SBATCH --output=logs/SFSmerge1046_%j.out
+  #SBATCH --error=logs/SFSmerge1046_%j.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+  #SBATCH --cpus-per-task=1
+  #SBATCH --mem=8G
+  #SBATCH --time=02:00:00
+  
+  set -euo pipefail
+  
+  BASE_DIR="/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+  
+  INPUT_DIR="${BASE_DIR}/analisis/founding_sfs_1046_by_replica"
+  OUTPUT_DIR="${BASE_DIR}/analisis/founding_sfs_1046_combined"
+  
+  cd "${BASE_DIR}"
+  
+  mkdir -p logs
+  mkdir -p "${OUTPUT_DIR}"
+  
+  . "${HOME}/conda/etc/profile.d/conda.sh"
+  conda activate biopython
+  
+  python3 -u merge_founding_sfs_replicates.py \
+      --input-dir "${INPUT_DIR}" \
+      --output-dir "${OUTPUT_DIR}" \
+      --expected-replicates 100 \
+      --founding-generation 1046
