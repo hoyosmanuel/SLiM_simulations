@@ -324,7 +324,7 @@
 
 .. code-block:: bash
 
-  plot_prevalent_tesis1.py
+ nano plot_prevalent_tesis1.py
 
 .. code-block:: bash
 
@@ -486,4 +486,9 @@
   plt.close(fig)
   
   print("Plots finished")
+
+
+.. code-block:: bash
+
+ python3 plot_prevalent_tesis1.py
 
