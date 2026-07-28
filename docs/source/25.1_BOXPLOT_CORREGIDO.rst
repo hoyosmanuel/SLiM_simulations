@@ -1,1 +1,489 @@
+1) EXTRAER LA FRACCION ALTAMENTE FRECUENTE
+-------------------------------------------
+
+.. code-block:: bash
+
+  cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output
+  nano extract_prevalent_tesis1.py
+
+.. code-block:: bash
+
+  #!/usr/bin/env python3
+  
+  import sys
+  from pathlib import Path
+  import numpy as np
+  import pandas as pd
+  
+  
+  # ---------------------------------------------------------------------
+  # USO:
+  #   python3 extract_prevalent_tesis1.py 1
+  #
+  # El número final es la réplica.
+  # ---------------------------------------------------------------------
+  
+  REP = int(sys.argv[1])
+  
+  INPUT_DIR = Path(
+      "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/analisis"
+  )
+  
+  INPUT_FILE = next(INPUT_DIR.glob(f"tesis1_*_{REP}.csv"))
+  
+  OUTPUT_DIR = INPUT_DIR / "prevalent_diversity"
+  OUTPUT_DIR.mkdir(exist_ok=True)
+  
+  GENERATIONS = [1046, 5000]
+  POPULATIONS = ["p2", "p3", "p4"]
+  THRESHOLD = 0.70
+  CHUNKSIZE = 500_000
+  
+  
+  def shannon(counts):
+      counts = np.array(counts, dtype=float)
+      counts = counts[counts > 0]
+  
+      if len(counts) == 0:
+          return 0.0
+  
+      p = counts / counts.sum()
+      return float(-(p * np.log(p)).sum())
+  
+  
+  def jaccard(a, b):
+      union = a | b
+  
+      if len(union) == 0:
+          return 1.0
+  
+      return len(a & b) / len(union)
+  
+  
+  # Guardaremos únicamente los TEs prevalentes.
+  # La llave será:
+  # (generación, población, clase, TAG)
+  
+  prevalent = set()
+  
+  usecols = [
+      "Generation",
+      "TE_Type",
+      "TAG",
+      "CARRIER_FREQ",
+  ]
+  
+  for chunk in pd.read_csv(
+      INPUT_FILE,
+      usecols=usecols,
+      chunksize=CHUNKSIZE,
+      low_memory=False,
+  ):
+      chunk = chunk[
+          chunk["Generation"].isin(GENERATIONS)
+          & (chunk["CARRIER_FREQ"] >= THRESHOLD)
+      ].copy()
+  
+      if chunk.empty:
+          continue
+  
+      parsed = chunk["TE_Type"].str.extract(
+          r"^(DNA|RNA|LTR|SINE)_TE_(p2|p3|p4)$"
+      )
+  
+      chunk["TE_class"] = parsed[0]
+      chunk["Population"] = parsed[1]
+  
+      chunk = chunk.dropna(
+          subset=["TE_class", "Population", "TAG"]
+      )
+  
+      for row in chunk.itertuples(index=False):
+          prevalent.add(
+              (
+                  int(row.Generation),
+                  row.Population,
+                  row.TE_class,
+                  int(row.TAG),
+              )
+          )
+  
+  
+  # ---------------------------------------------------------------------
+  # DIVERSIDAD ALFA
+  # ---------------------------------------------------------------------
+  
+  alpha_rows = []
+  
+  for generation in GENERATIONS:
+      for population in POPULATIONS:
+  
+          selected = {
+              (te_class, tag)
+              for gen, pop, te_class, tag in prevalent
+              if gen == generation and pop == population
+          }
+  
+          counts = {
+              te_class: sum(
+                  current_class == te_class
+                  for current_class, tag in selected
+              )
+              for te_class in ["DNA", "RNA", "LTR", "SINE"]
+          }
+  
+          alpha_rows.append(
+              {
+                  "rep": REP,
+                  "generation": generation,
+                  "population": population,
+                  "richness": len(selected),
+                  "shannon": shannon(
+                      [
+                          counts["DNA"],
+                          counts["RNA"],
+                          counts["LTR"],
+                          counts["SINE"],
+                      ]
+                  ),
+                  "DNA": counts["DNA"],
+                  "RNA": counts["RNA"],
+                  "LTR": counts["LTR"],
+                  "SINE": counts["SINE"],
+              }
+          )
+  
+  alpha = pd.DataFrame(alpha_rows)
+  
+  alpha_file = (
+      OUTPUT_DIR
+      / f"tesis1_rep{REP}_prevalent_alpha.csv"
+  )
+  
+  alpha.to_csv(alpha_file, index=False)
+  
+  
+  # ---------------------------------------------------------------------
+  # JACCARD
+  # ---------------------------------------------------------------------
+  
+  pairs = [
+      ("p2", "p3"),
+      ("p2", "p4"),
+      ("p3", "p4"),
+  ]
+  
+  jaccard_rows = []
+  
+  for generation in GENERATIONS:
+  
+      sets = {}
+  
+      for population in POPULATIONS:
+          sets[population] = {
+              (te_class, tag)
+              for gen, pop, te_class, tag in prevalent
+              if gen == generation and pop == population
+          }
+  
+      for pop1, pop2 in pairs:
+  
+          a = sets[pop1]
+          b = sets[pop2]
+  
+          jaccard_rows.append(
+              {
+                  "rep": REP,
+                  "generation": generation,
+                  "comparison": f"{pop1}-{pop2}",
+                  "jaccard": jaccard(a, b),
+                  "shared": len(a & b),
+                  "union": len(a | b),
+                  "private_pop1": len(a - b),
+                  "private_pop2": len(b - a),
+              }
+          )
+  
+  jaccard_df = pd.DataFrame(jaccard_rows)
+  
+  jaccard_file = (
+      OUTPUT_DIR
+      / f"tesis1_rep{REP}_prevalent_jaccard.csv"
+  )
+  
+  jaccard_df.to_csv(jaccard_file, index=False)
+  
+  print(f"Finished replicate {REP}")
+  print(alpha_file)
+  print(jaccard_file)
+
+
+2) CREAR EL LANZADOR
+----------------------
+
+.. code-block:: bash
+
+  nano run_extractor.sh
+
+.. code-block:: bash
+
+  #!/bin/bash
+  #SBATCH --job-name=extrac
+  #SBATCH --output=logs/%x_%A_%a.out
+  #SBATCH --error=logs/%x_%A_%a.err
+  #SBATCH --partition=nocona
+  #SBATCH --nodes=1
+  #SBATCH --ntasks=1
+  #SBATCH --cpus-per-task=1
+  #SBATCH --array=1-100
+  
+  cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+  
+  . $HOME/conda/etc/profile.d/conda.sh
+  conda activate biopython
+  python3 extract_prevalent_tesis1.py ${SLURM_ARRAY_TASK_ID}
+
+.. code-block:: bash
+
+  sbatch run_extractor.sh
+
+
+
+3) Usar un MERGER
+----------------------
+
+.. code-block:: bash
+
+  nano merge_prevalent_tesis1.py
+
+.. code-block:: bash
+
+  #!/usr/bin/env python3
+  
+  from pathlib import Path
+  import pandas as pd
+  
+  
+  INPUT_DIR = Path(
+      "/lustre/scratch/mhoyosro/project1/SLIM/"
+      "tesis1_output/analisis/prevalent_diversity"
+  )
+  
+  
+  # ---------------------------------------------------------------------
+  # UNIR ALPHA
+  # ---------------------------------------------------------------------
+  
+  alpha_files = sorted(
+      INPUT_DIR.glob("tesis1_rep*_prevalent_alpha.csv")
+  )
+  
+  alpha = pd.concat(
+      [pd.read_csv(path) for path in alpha_files],
+      ignore_index=True,
+  )
+  
+  alpha.to_csv(
+      INPUT_DIR / "tesis1_all_prevalent_alpha.csv",
+      index=False,
+  )
+  
+  
+  # ---------------------------------------------------------------------
+  # UNIR JACCARD
+  # ---------------------------------------------------------------------
+  
+  jaccard_files = sorted(
+      INPUT_DIR.glob("tesis1_rep*_prevalent_jaccard.csv")
+  )
+  
+  jaccard = pd.concat(
+      [pd.read_csv(path) for path in jaccard_files],
+      ignore_index=True,
+  )
+  
+  jaccard.to_csv(
+      INPUT_DIR / "tesis1_all_prevalent_jaccard.csv",
+      index=False,
+  )
+  
+  print(f"Alpha files: {len(alpha_files)}")
+  print(f"Jaccard files: {len(jaccard_files)}")
+  print("Finished")
+
+.. code-block:: bash
+
+  . $HOME/conda/etc/profile.d/conda.sh
+  conda activate biopython
+  python3 merge_prevalent_tesis1.py
+
+
+
+4) DIBUJAR
+----------------------
+
+.. code-block:: bash
+
+  plot_prevalent_tesis1.py
+
+.. code-block:: bash
+
+  #!/usr/bin/env python3
+  
+  from pathlib import Path
+  import matplotlib.pyplot as plt
+  import pandas as pd
+  
+  
+  INPUT_DIR = Path(
+      "/lustre/scratch/mhoyosro/project1/SLIM/"
+      "tesis1_output/analisis/prevalent_diversity"
+  )
+  
+  ALPHA_FILE = INPUT_DIR / "tesis1_all_prevalent_alpha.csv"
+  JACCARD_FILE = INPUT_DIR / "tesis1_all_prevalent_jaccard.csv"
+  
+  POPULATIONS = ["p2", "p3", "p4"]
+  COMPARISONS = ["p2-p3", "p2-p4", "p3-p4"]
+  GENERATIONS = [1046, 5000]
+  
+  positions = [1, 2, 4, 5, 7, 8]
+  
+  
+  def make_alpha_plot(df, metric, ylabel, filename):
+  
+      data = []
+  
+      for population in POPULATIONS:
+          for generation in GENERATIONS:
+  
+              values = df[
+                  (df["population"] == population)
+                  & (df["generation"] == generation)
+              ][metric]
+  
+              data.append(values)
+  
+      fig, ax = plt.subplots(figsize=(11, 6))
+  
+      ax.boxplot(
+          data,
+          positions=positions,
+          widths=0.7,
+          showfliers=False,
+      )
+  
+      ax.set_xticks(positions)
+      ax.set_xticklabels(
+          ["1046", "5000", "1046", "5000", "1046", "5000"]
+      )
+  
+      ax.set_ylabel(ylabel)
+      ax.set_xlabel("Generation")
+      ax.set_title("Tesis 1")
+  
+      for x, population in zip(
+          [1.5, 4.5, 7.5],
+          POPULATIONS,
+      ):
+          ax.text(
+              x,
+              -0.12,
+              population,
+              ha="center",
+              transform=ax.get_xaxis_transform(),
+          )
+  
+      ax.axvline(3, linewidth=0.8)
+      ax.axvline(6, linewidth=0.8)
+  
+      fig.tight_layout()
+      fig.savefig(
+          INPUT_DIR / filename,
+          dpi=600,
+          bbox_inches="tight",
+      )
+  
+      plt.close(fig)
+  
+  
+  alpha = pd.read_csv(ALPHA_FILE)
+  
+  make_alpha_plot(
+      alpha,
+      "richness",
+      "Richness of prevalent TE lineages",
+      "tesis1_prevalent_richness.png",
+  )
+  
+  make_alpha_plot(
+      alpha,
+      "shannon",
+      "Shannon diversity of prevalent TE classes",
+      "tesis1_prevalent_shannon.png",
+  )
+  
+  
+  # ---------------------------------------------------------------------
+  # JACCARD
+  # ---------------------------------------------------------------------
+  
+  jaccard = pd.read_csv(JACCARD_FILE)
+  
+  data = []
+  
+  for comparison in COMPARISONS:
+      for generation in GENERATIONS:
+  
+          values = jaccard[
+              (jaccard["comparison"] == comparison)
+              & (jaccard["generation"] == generation)
+          ]["jaccard"]
+  
+          data.append(values)
+  
+  fig, ax = plt.subplots(figsize=(11, 6))
+  
+  ax.boxplot(
+      data,
+      positions=positions,
+      widths=0.7,
+      showfliers=False,
+  )
+  
+  ax.set_xticks(positions)
+  ax.set_xticklabels(
+      ["1046", "5000", "1046", "5000", "1046", "5000"]
+  )
+  
+  ax.set_ylim(0, 1)
+  ax.set_ylabel("Jaccard similarity")
+  ax.set_xlabel("Generation")
+  ax.set_title("Tesis 1")
+  
+  for x, comparison in zip(
+      [1.5, 4.5, 7.5],
+      COMPARISONS,
+  ):
+      ax.text(
+          x,
+          -0.12,
+          comparison,
+          ha="center",
+          transform=ax.get_xaxis_transform(),
+      )
+  
+  ax.axvline(3, linewidth=0.8)
+  ax.axvline(6, linewidth=0.8)
+  
+  fig.tight_layout()
+  fig.savefig(
+      INPUT_DIR / "tesis1_prevalent_jaccard.png",
+      dpi=600,
+      bbox_inches="tight",
+  )
+  
+  plt.close(fig)
+  
+  print("Plots finished")
 
