@@ -3,7 +3,7 @@
 
 .. code-block:: bash
 
-  nano plot_tesis1_complete_9x3_logTE.py
+  nano  plot_tesis1_complete_9x3_logTE_corrected.py 
 
 .. code-block:: bash
   
@@ -21,13 +21,14 @@
   COAL_FILE = BASE / "pair_coalescence_Ne_50gen_allreps.csv"
   OUT_DIR = BASE / "figures_combined_complete"
   OUT_DIR.mkdir(parents=True, exist_ok=True)
-  OUT = OUT_DIR / "tesis1_complete_9x3"
+  OUT = OUT_DIR / "tesis1_complete_9x3_corrected"
   
   GEN_FINAL = 5000
   SPLIT = 1046
   BIN = 50
   TE_LOG_TRANSFORM = True
   NREP = 100
+  MIN_VALID_COALESCENCE_REPLICATES = 10
   POPS = ["p2", "p3", "p4"]
   TE_CLASSES = ["DNA", "RNA", "LTR", "SINE"]
   PREFIXES = ["fixed", "0p9_1p0", "0p8_0p9", "0p7_0p8"]
@@ -127,30 +128,69 @@
                .agg(census=("census", "mean"), Ne_H=("Ne_H", "mean")))
   
   def prepare_te(raw, rep, pop):
+      """
+      Prepare TE summaries for one descendant-conditioned lineage.
+  
+      High-frequency TE-count columns ending in the destination population
+      (for example, *_TEs_p2) already reconstruct the complete p1 -> p2
+      trajectory. Therefore, the same destination-conditioned count columns
+      must be used on both sides of the split.
+  
+      The TE-to-neutral heterozygosity ratio is different: it describes the
+      population that physically exists at each generation, so the ancestral
+      phase uses p1 and the descendant phase uses the selected descendant.
+      """
+  
       pieces = []
-      for phase, source_pop, mask in [
+  
+      for phase, ratio_source_pop, mask in [
           ("ancestral", "p1", raw.Generation < SPLIT),
           ("descendant", pop, raw.Generation >= SPLIT + 1),
       ]:
-          rc = ratio_col(raw.columns.tolist(), source_pop)
+          rc = ratio_col(raw.columns.tolist(), ratio_source_pop)
           part = raw.loc[mask, ["Generation", rc]].copy()
           part = part.rename(columns={rc: "ratio"})
+  
+          # Corrected high-frequency counts: use the destination-conditioned
+          # columns throughout the complete ancestral-to-descendant trajectory.
           for te in TE_CLASSES:
-              needed = te_cols(source_pop, te)
+              needed = te_cols(pop, te)
               missing = [c for c in needed if c not in raw.columns]
+  
               if missing:
-                  raise RuntimeError(f"Missing {source_pop}/{te}: {missing}")
-              part[te] = (raw.loc[mask, needed].apply(pd.to_numeric, errors="coerce")
-                          .fillna(0).sum(axis=1).to_numpy())
+                  raise RuntimeError(
+                      f"Missing destination-conditioned columns for "
+                      f"{pop}/{te}: {missing}"
+                  )
+  
+              part[te] = (
+                  raw.loc[mask, needed]
+                  .apply(pd.to_numeric, errors="coerce")
+                  .fillna(0)
+                  .sum(axis=1)
+                  .to_numpy()
+              )
+  
           part["phase"] = phase
           pieces.append(part)
+  
       z = add_bin(pd.concat(pieces, ignore_index=True))
       z["rep"], z["population"] = rep, pop
+  
       agg = {te: "sum" for te in TE_CLASSES}
       agg["ratio"] = "mean"
-      z = (z.groupby(["rep", "population", "phase", "Generation_bin"],
-                     as_index=False, observed=True).agg(agg))
+  
+      z = (
+          z.groupby(
+              ["rep", "population", "phase", "Generation_bin"],
+              as_index=False,
+              observed=True,
+          )
+          .agg(agg)
+      )
+  
       z["Shannon"] = z[TE_CLASSES].apply(shannon, axis=1)
+  
       return z
   
   def style(ax):
@@ -191,12 +231,22 @@
   founders = pd.DataFrame(founders)
   
   coal = pd.read_csv(COAL_FILE)
+  
   for c in ["rep", "generation_slim", "Ne_coal"]:
       coal[c] = pd.to_numeric(coal[c], errors="coerce")
-  coal = coal.replace([np.inf, -np.inf], np.nan).dropna(
-      subset=["rep", "population", "generation_slim", "Ne_coal"])
-  coal = coal[(coal.population.isin(POPS)) & (coal.Ne_coal > 0) &
-              coal.generation_slim.between(0, GEN_FINAL)].copy()
+  
+  # Preserve undefined Ne_coal values. They are required to calculate how many
+  # independent replicates support each temporal bin. Only rows lacking the
+  # replicate, population, or generation identifiers are discarded.
+  coal = coal.replace([np.inf, -np.inf], np.nan)
+  coal = coal.dropna(subset=["rep", "population", "generation_slim"])
+  
+  coal = coal[
+      coal.population.isin(POPS)
+      & coal.generation_slim.between(0, GEN_FINAL)
+      & (coal.Ne_coal.isna() | (coal.Ne_coal > 0))
+  ].copy()
+  
   coal["rep"] = coal["rep"].astype(int)
   
   S = {}
@@ -214,6 +264,11 @@
       }
       for cls in TE_CLASSES:
           S[pop][cls] = summarize(tp, "Generation_bin", cls)
+  
+      # Export the complete support diagnostic before masking the plotted curve.
+      diagnostic_file = OUT_DIR / f"tesis1_{pop}_coalescence_support_corrected.csv"
+      S[pop]["coal_s"].to_csv(diagnostic_file, index=False)
+      print(f"Coalescence diagnostic: {diagnostic_file}")
   
   census_ylim = max(1000, q(demo.census, .995) * 1.08)
   neh_ylim = max(500, q(demo.Ne_H, .995) * 1.08)
@@ -275,11 +330,31 @@
       for _, r in D["coal"].groupby("rep"):
           axcoal.step(r.generation_slim, r.Ne_coal, where="mid",
                       color="gray", lw=.34, alpha=.05)
-      cs2 = D["coal_s"]
-      axcoal.fill_between(cs2.generation_slim, cs2.lo, cs2.hi,
-                          step="mid", color=INTERVAL, alpha=.5)
-      axcoal.step(cs2.generation_slim, cs2["median"], where="mid",
-                  color=DESCENDANT, lw=1.8)
+      cs2 = D["coal_s"].copy()
+  
+      # Display the coalescence summary only where at least 10% of the
+      # simulations (10 of 100 replicates) yield a finite estimate. Both the
+      # median and its 95% interval are masked using the same support criterion.
+      supported = cs2["n"] >= MIN_VALID_COALESCENCE_REPLICATES
+      cs2.loc[~supported, ["median", "lo", "hi"]] = np.nan
+  
+      axcoal.fill_between(
+          cs2.generation_slim,
+          cs2.lo,
+          cs2.hi,
+          step="mid",
+          color=INTERVAL,
+          alpha=.5,
+      )
+  
+      axcoal.step(
+          cs2.generation_slim,
+          cs2["median"],
+          where="mid",
+          color=DESCENDANT,
+          lw=1.8,
+      )
+  
       axcoal.set_ylim(0, coal_ylim)
   
       for cls in TE_CLASSES:
@@ -380,7 +455,20 @@
   fig.suptitle("Simulation 1: demographic history and high-frequency TE dynamics",
                fontsize=15, fontweight="bold", y=1.015)
   fig.align_ylabels(axes[:,0])
-  fig.subplots_adjust(top=.955,bottom=.055,left=.085,right=.99,hspace=.09,wspace=.10)
+  
+  fig.text(
+      .5,
+      .022,
+      (
+          "Pair-coalescence summaries are shown only for time intervals where "
+          "at least 10% of replicate simulations (10 of 100) yielded finite estimates."
+      ),
+      ha="center",
+      va="center",
+      fontsize=8.5,
+  )
+  
+  fig.subplots_adjust(top=.955,bottom=.072,left=.085,right=.99,hspace=.09,wspace=.10)
   
   for ext in ["png","pdf","svg"]:
       kwargs = {"bbox_inches":"tight"}
