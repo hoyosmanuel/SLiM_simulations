@@ -331,8 +331,9 @@
   #!/usr/bin/env python3
   
   from pathlib import Path
-  import matplotlib.pyplot as plt
+  import numpy as np
   import pandas as pd
+  import matplotlib.pyplot as plt
   
   
   INPUT_DIR = Path(
@@ -347,12 +348,48 @@
   COMPARISONS = ["p2-p3", "p2-p4", "p3-p4"]
   GENERATIONS = [1046, 5000]
   
-  positions = [1, 2, 4, 5, 7, 8]
+  GRAY_1046 = "#c7c7c7"
+  GRAY_5000 = "#7a7a7a"
   
   
-  def make_alpha_plot(df, metric, ylabel, filename):
+  def add_points(ax, values, x, rng):
+      jitter = rng.uniform(-0.08, 0.08, len(values))
   
+      ax.scatter(
+          np.full(len(values), x) + jitter,
+          values,
+          s=18,
+          color="gray",
+          alpha=0.35,
+          edgecolors="none",
+          zorder=1,
+      )
+  
+  
+  def save_figure(fig, filename_stem):
+      fig.savefig(
+          INPUT_DIR / f"{filename_stem}.png",
+          dpi=600,
+          bbox_inches="tight",
+      )
+  
+      fig.savefig(
+          INPUT_DIR / f"{filename_stem}.svg",
+          bbox_inches="tight",
+      )
+  
+  
+  def make_alpha_plot(df, metric, ylabel, title, filename_stem):
+  
+      rng = np.random.default_rng(42)
+  
+      fig, ax = plt.subplots(figsize=(12, 8))
+  
+      positions = []
       data = []
+      colors = []
+  
+      current_x = 1
   
       for population in POPULATIONS:
           for generation in GENERATIONS:
@@ -360,50 +397,72 @@
               values = df[
                   (df["population"] == population)
                   & (df["generation"] == generation)
-              ][metric]
+              ][metric].dropna().to_numpy()
   
+              positions.append(current_x)
               data.append(values)
+              colors.append(
+                  GRAY_1046 if generation == 1046 else GRAY_5000
+              )
   
-      fig, ax = plt.subplots(figsize=(11, 6))
+              add_points(ax, values, current_x, rng)
   
-      ax.boxplot(
+              current_x += 1
+  
+          current_x += 1
+  
+      box = ax.boxplot(
           data,
           positions=positions,
-          widths=0.7,
-          showfliers=False,
+          widths=0.65,
+          patch_artist=True,
+          showfliers=True,
+          medianprops={"color": "black", "linewidth": 2.2},
+          boxprops={"edgecolor": "black", "linewidth": 1.2},
+          whiskerprops={"color": "black", "linewidth": 1.2},
+          capprops={"color": "black", "linewidth": 1.2},
+          flierprops={
+              "marker": "o",
+              "markerfacecolor": "none",
+              "markeredgecolor": "black",
+              "markersize": 5,
+              "linestyle": "none",
+          },
+          zorder=2,
       )
+  
+      for patch, color in zip(box["boxes"], colors):
+          patch.set_facecolor(color)
   
       ax.set_xticks(positions)
       ax.set_xticklabels(
           ["1046", "5000", "1046", "5000", "1046", "5000"]
       )
   
-      ax.set_ylabel(ylabel)
-      ax.set_xlabel("Generation")
-      ax.set_title("Tesis 1")
+      ax.set_xlabel("Generation", fontsize=14)
+      ax.set_ylabel(ylabel, fontsize=14)
+      ax.set_title(title, fontsize=18, pad=14)
   
-      for x, population in zip(
-          [1.5, 4.5, 7.5],
-          POPULATIONS,
-      ):
+      for x, population in zip([1.5, 4.5, 7.5], POPULATIONS):
           ax.text(
               x,
-              -0.12,
+              -0.11,
               population,
               ha="center",
+              va="top",
+              fontsize=13,
               transform=ax.get_xaxis_transform(),
           )
   
-      ax.axvline(3, linewidth=0.8)
-      ax.axvline(6, linewidth=0.8)
+      ax.grid(axis="y", alpha=0.25, linewidth=0.8)
+  
+      ax.spines["top"].set_visible(False)
+      ax.spines["right"].set_visible(False)
+  
+      ax.tick_params(axis="both", labelsize=12, width=1)
   
       fig.tight_layout()
-      fig.savefig(
-          INPUT_DIR / filename,
-          dpi=600,
-          bbox_inches="tight",
-      )
-  
+      save_figure(fig, filename_stem)
       plt.close(fig)
   
   
@@ -411,26 +470,32 @@
   
   make_alpha_plot(
       alpha,
-      "richness",
-      "Richness of prevalent TE lineages",
-      "tesis1_prevalent_richness.png",
+      metric="richness",
+      ylabel="Richness of prevalent TE lineages",
+      title="Prevalent TE lineage richness in Simulation 1",
+      filename_stem="tesis1_prevalent_richness",
   )
   
   make_alpha_plot(
       alpha,
-      "shannon",
-      "Shannon diversity of prevalent TE classes",
-      "tesis1_prevalent_shannon.png",
+      metric="shannon",
+      ylabel="Shannon diversity of prevalent TE classes",
+      title="Shannon diversity of prevalent TE classes in Simulation 1",
+      filename_stem="tesis1_prevalent_shannon",
   )
   
   
-  # ---------------------------------------------------------------------
-  # JACCARD
-  # ---------------------------------------------------------------------
-  
   jaccard = pd.read_csv(JACCARD_FILE)
   
+  rng = np.random.default_rng(42)
+  
+  fig, ax = plt.subplots(figsize=(12, 8))
+  
+  positions = []
   data = []
+  colors = []
+  
+  current_x = 1
   
   for comparison in COMPARISONS:
       for generation in GENERATIONS:
@@ -438,55 +503,84 @@
           values = jaccard[
               (jaccard["comparison"] == comparison)
               & (jaccard["generation"] == generation)
-          ]["jaccard"]
+          ]["jaccard"].dropna().to_numpy()
   
+          positions.append(current_x)
           data.append(values)
+          colors.append(
+              GRAY_1046 if generation == 1046 else GRAY_5000
+          )
   
-  fig, ax = plt.subplots(figsize=(11, 6))
+          add_points(ax, values, current_x, rng)
   
-  ax.boxplot(
+          current_x += 1
+  
+      current_x += 1
+  
+  box = ax.boxplot(
       data,
       positions=positions,
-      widths=0.7,
-      showfliers=False,
+      widths=0.65,
+      patch_artist=True,
+      showfliers=True,
+      medianprops={"color": "black", "linewidth": 2.2},
+      boxprops={"edgecolor": "black", "linewidth": 1.2},
+      whiskerprops={"color": "black", "linewidth": 1.2},
+      capprops={"color": "black", "linewidth": 1.2},
+      flierprops={
+          "marker": "o",
+          "markerfacecolor": "none",
+          "markeredgecolor": "black",
+          "markersize": 5,
+          "linestyle": "none",
+      },
+      zorder=2,
   )
+  
+  for patch, color in zip(box["boxes"], colors):
+      patch.set_facecolor(color)
   
   ax.set_xticks(positions)
   ax.set_xticklabels(
       ["1046", "5000", "1046", "5000", "1046", "5000"]
   )
   
-  ax.set_ylim(0, 1)
-  ax.set_ylabel("Jaccard similarity")
-  ax.set_xlabel("Generation")
-  ax.set_title("Tesis 1")
+  ax.set_xlabel("Generation", fontsize=14)
+  ax.set_ylabel("Jaccard similarity", fontsize=14)
+  ax.set_title(
+      "Similarity of prevalent TE repertoires in Simulation 1",
+      fontsize=18,
+      pad=14,
+  )
   
-  for x, comparison in zip(
-      [1.5, 4.5, 7.5],
-      COMPARISONS,
-  ):
+  ax.set_ylim(0, 1)
+  
+  for x, comparison in zip([1.5, 4.5, 7.5], COMPARISONS):
       ax.text(
           x,
-          -0.12,
+          -0.11,
           comparison,
           ha="center",
+          va="top",
+          fontsize=13,
           transform=ax.get_xaxis_transform(),
       )
   
-  ax.axvline(3, linewidth=0.8)
-  ax.axvline(6, linewidth=0.8)
+  ax.grid(axis="y", alpha=0.25, linewidth=0.8)
+  
+  ax.spines["top"].set_visible(False)
+  ax.spines["right"].set_visible(False)
+  
+  ax.tick_params(axis="both", labelsize=12, width=1)
   
   fig.tight_layout()
-  fig.savefig(
-      INPUT_DIR / "tesis1_prevalent_jaccard.png",
-      dpi=600,
-      bbox_inches="tight",
-  )
+  save_figure(fig, "tesis1_prevalent_jaccard")
   
   plt.close(fig)
   
   print("Plots finished")
-
+  print("PNG and SVG files were created in:")
+        print(INPUT_DIR)
 
 .. code-block:: bash
 
