@@ -1,7 +1,7 @@
-
+ESTE CóDIGO ES REIMPORTANTE MAL!!
 =====================================================
-1) Crear una visualizacion
-----------------------------
+1) Crear una visualizacion GAM y hacer los analisis de correlacion tempral
+----------------------------------------------------------------------------
 
 .. code-block:: bash
 
@@ -14,7 +14,7 @@
     """
     02_compare_synchrony_DIV-COAL_S1_S2_with_GAM.py
     
-    Combined observed + GAM figure for Simulation 1 and Simulation 2.
+    Combined observed + GAM figure and split-local event extraction for Simulation 1 and Simulation 2.
     
     IMPORTANT CHANGE
     ----------------
@@ -22,9 +22,9 @@
     
         N_SPLINES_SHANNON = 6
         N_SPLINES_COALESCENCE = 6
-
+    
     12 es la mejor configuaración
-
+    
     Therefore, it no longer depends on prediction tables or diagnostics generated
     by 03_fit_gam_synchrony_curves.py.
     
@@ -90,6 +90,14 @@
     FINAL_GENERATION = 5000
     SPLIT_GENERATION = 1046
     MIN_SUPPORTED_REPLICATES = 10
+    
+    # Local window centred on the known population split.
+    # Extrema are searched only within +/- 500 generations of the split,
+    # so the analysis targets the split-associated feature rather than
+    # plateaus, trajectory endpoints, or the later demographic event at 2500.
+    EVENT_HALF_WIDTH = 500
+    EVENT_WINDOW_MIN = SPLIT_GENERATION - EVENT_HALF_WIDTH
+    EVENT_WINDOW_MAX = SPLIT_GENERATION + EVENT_HALF_WIDTH
     
     COALESCENCE_Y_MIN = 0
     COALESCENCE_Y_MAX = 600
@@ -389,6 +397,103 @@
         return prediction, selected_lambda, edf
     
     
+    
+    def extract_split_local_extreme(
+        prediction: pd.DataFrame,
+        trajectory: str,
+    ) -> dict:
+        """
+        Extract the split-associated local extreme from a fitted GAM curve.
+    
+        The search is restricted to a fixed window centred on the known split:
+            [SPLIT_GENERATION - EVENT_HALF_WIDTH,
+             SPLIT_GENERATION + EVENT_HALF_WIDTH]
+    
+        Shannon:
+            maximum fitted diversity within the local window.
+    
+        Coalescence:
+            minimum fitted apparent coalescent Ne within the local window.
+    
+        This deliberately avoids global extrema and maximum-slope criteria,
+        which can be dominated by plateaus, curve endpoints, or the later
+        demographic event around generation 2500.
+        """
+        data = (
+            prediction[["generation", "fit"]]
+            .replace([np.inf, -np.inf], np.nan)
+            .dropna()
+            .sort_values("generation")
+            .reset_index(drop=True)
+        )
+    
+        local = data.loc[
+            data["generation"].between(
+                EVENT_WINDOW_MIN,
+                EVENT_WINDOW_MAX,
+            )
+        ].copy()
+    
+        if local.empty:
+            # No supported GAM predictions overlap the split window.
+            # Keep the analysis running and record the event as non-estimable.
+            return {
+                f"{trajectory}_event_type": "not_estimable",
+                f"{trajectory}_event_generation": np.nan,
+                f"{trajectory}_event_fit": np.nan,
+                f"{trajectory}_event_minus_split": np.nan,
+                f"{trajectory}_absolute_distance_from_split": np.nan,
+                f"{trajectory}_event_at_window_boundary": False,
+                f"{trajectory}_event_estimable": False,
+                f"{trajectory}_window_n_predictions": 0,
+            }
+    
+        if trajectory == "shannon":
+            event_row = local.loc[local["fit"].idxmax()]
+            event_type = "local_maximum"
+    
+        elif trajectory == "coalescence":
+            event_row = local.loc[local["fit"].idxmin()]
+            event_type = "local_minimum"
+    
+        else:
+            raise ValueError(
+                f"Unknown trajectory: {trajectory}"
+            )
+    
+        event_generation = float(event_row["generation"])
+        event_fit = float(event_row["fit"])
+    
+        # A selected point at the search-window boundary is flagged because
+        # it may indicate that no internal split-associated extremum was resolved.
+        grid_step = float(
+            np.nanmedian(
+                np.diff(local["generation"].to_numpy(dtype=float))
+            )
+        )
+    
+        boundary_tolerance = max(2.0 * grid_step, 5.0)
+    
+        event_at_window_boundary = bool(
+            event_generation <= EVENT_WINDOW_MIN + boundary_tolerance
+            or event_generation >= EVENT_WINDOW_MAX - boundary_tolerance
+        )
+    
+        return {
+            f"{trajectory}_event_type": event_type,
+            f"{trajectory}_event_generation": event_generation,
+            f"{trajectory}_event_fit": event_fit,
+            f"{trajectory}_event_minus_split":
+                event_generation - SPLIT_GENERATION,
+            f"{trajectory}_absolute_distance_from_split":
+                abs(event_generation - SPLIT_GENERATION),
+            f"{trajectory}_event_at_window_boundary":
+                event_at_window_boundary,
+            f"{trajectory}_event_estimable": True,
+            f"{trajectory}_window_n_predictions": int(len(local)),
+        }
+    
+    
     # ============================================================
     # AXIS FORMATTING
     # ============================================================
@@ -631,6 +736,7 @@
     datasets = {}
     
     diagnostic_rows = []
+    temporal_event_rows = []
     
     for simulation in SIMULATIONS:
         datasets[simulation] = {}
@@ -658,6 +764,64 @@
             coalescence_gam, coalescence_lambda, coalescence_edf = fit_gam(
                 coalescence,
                 "coalescence",
+            )
+    
+            shannon_features = extract_split_local_extreme(
+                shannon_gam,
+                "shannon",
+            )
+    
+            coalescence_features = extract_split_local_extreme(
+                coalescence_gam,
+                "coalescence",
+            )
+    
+            shannon_estimable = bool(
+                shannon_features["shannon_event_estimable"]
+            )
+            coalescence_estimable = bool(
+                coalescence_features["coalescence_event_estimable"]
+            )
+            both_events_estimable = (
+                shannon_estimable and coalescence_estimable
+            )
+            both_events_internal = (
+                both_events_estimable
+                and not shannon_features[
+                    "shannon_event_at_window_boundary"
+                ]
+                and not coalescence_features[
+                    "coalescence_event_at_window_boundary"
+                ]
+            )
+    
+            temporal_event_rows.append(
+                {
+                    "simulation": simulation,
+                    "population": population,
+                    **shannon_features,
+                    **coalescence_features,
+                    "split_generation": SPLIT_GENERATION,
+                    "event_half_width": EVENT_HALF_WIDTH,
+                    "event_window_min": EVENT_WINDOW_MIN,
+                    "event_window_max": EVENT_WINDOW_MAX,
+                    "coalescence_event_minus_shannon_event":
+                        coalescence_features[
+                            "coalescence_event_generation"
+                        ] - shannon_features[
+                            "shannon_event_generation"
+                        ],
+                    "absolute_coalescence_shannon_difference":
+                        abs(
+                            coalescence_features[
+                                "coalescence_event_generation"
+                            ] - shannon_features[
+                                "shannon_event_generation"
+                            ]
+                        ),
+                    "both_events_estimable": both_events_estimable,
+                    "both_events_internal": both_events_internal,
+                }
             )
     
             datasets[simulation][population] = {
@@ -713,6 +877,19 @@
     
     pd.DataFrame(diagnostic_rows).to_csv(
         diagnostics_file,
+        index=False,
+    )
+    
+    
+    temporal_events_file = (
+        OUTPUT_DIR
+        / f"S1_S2_GAM_{GAM_CONFIG_TAG}_temporal_events.csv"
+    )
+    
+    temporal_events = pd.DataFrame(temporal_event_rows)
+    
+    temporal_events.to_csv(
+        temporal_events_file,
         index=False,
     )
     
@@ -958,5 +1135,8 @@
     print(pdf_file)
     print(svg_file)
     print(f"Diagnostics: {diagnostics_file}")
+    print(f"Temporal events: {temporal_events_file}")
+    
+    print("\nTemporal event summary:")
+    print(temporal_events.to_string(index=False))
     print("=" * 76)
-
