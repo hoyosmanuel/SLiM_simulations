@@ -371,3 +371,130 @@ y para tesis1:
 | p3: tsk_260 hasta tsk_617 (358 individuos)
 | p4: tsk_618 hasta tsk_922 (305 individuos)
 
+
+
+
+
+
+
+
+7) Crear los VCF individuales para 2 haplotipos y 4 haplotipos
+--------------------------------------------------------------
+
+tesis2: 2 individuos por población = 4 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    nano make_individual_vcfs_2inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=ind2_tesis2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output || exit 1
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_VCF="msmc2_pipeline/neutral_vcf/tesis2_rep${REP}_neutral_AT.vcf"
+    
+    [ -s "$IN_VCF" ] || {
+        echo "Falta el archivo: $IN_VCF"
+        exit 1
+    }
+    
+    # p2: primeros dos individuos
+    for i in 0 1
+    do
+        S="tsk_${i}"
+        OUT="msmc2_pipeline/individual_vcfs_p2_2inds/rep${REP}_p2_${S}.vcf.gz"
+    
+        bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
+        tabix -f -p vcf "$OUT"
+    done
+    
+    # p3: primeros dos individuos
+    for i in 100 101
+    do
+        S="tsk_${i}"
+        OUT="msmc2_pipeline/individual_vcfs_p3_2inds/rep${REP}_p3_${S}.vcf.gz"
+    
+        bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
+        tabix -f -p vcf "$OUT"
+    done
+    
+    # p4: primeros dos individuos
+    for i in 600 601
+    do
+        S="tsk_${i}"
+        OUT="msmc2_pipeline/individual_vcfs_p4_2inds/rep${REP}_p4_${S}.vcf.gz"
+    
+        bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
+        tabix -f -p vcf "$OUT"
+    done
+
+
+tesis2: 1 individuo por población = 2 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    nano make_individual_vcfs_1ind.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=ind1_tesis2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output || exit 1
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    IN_VCF="msmc2_pipeline/neutral_vcf/tesis2_rep${REP}_neutral_AT.vcf"
+    
+    [ -s "$IN_VCF" ] || {
+        echo "Falta el archivo: $IN_VCF"
+        exit 1
+    }
+    
+    # p2: primer individuo
+    S="tsk_0"
+    OUT="msmc2_pipeline/individual_vcfs_p2_1ind/rep${REP}_p2_${S}.vcf.gz"
+    
+    bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
+    tabix -f -p vcf "$OUT"
+    
+    # p3: primer individuo
+    S="tsk_100"
+    OUT="msmc2_pipeline/individual_vcfs_p3_1ind/rep${REP}_p3_${S}.vcf.gz"
+    
+    bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
+    tabix -f -p vcf "$OUT"
+    
+    # p4: primer individuo
+    S="tsk_600"
+    OUT="msmc2_pipeline/individual_vcfs_p4_1ind/rep${REP}_p4_${S}.vcf.gz"
+    
+    bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
+    tabix -f -p vcf "$OUT"
