@@ -303,7 +303,10 @@ En la simulacion en cambio todo el cromosoma es valido.
     msmc2_pipeline/individual_vcfs_p4_1ind \
     msmc2_pipeline/individual_vcfs_p2_2inds \
     msmc2_pipeline/individual_vcfs_p3_2inds \
-    msmc2_pipeline/individual_vcfs_p4_2inds
+    msmc2_pipeline/individual_vcfs_p4_2inds \
+    msmc2_pipeline/msmc2_p2_2inds_4haps_p1x2_16x1_1x2 \
+    msmc2_pipeline/msmc2_p3_2inds_4haps_p1x2_16x1_1x2 \
+    msmc2_pipeline/msmc2_p4_2inds_4haps_p1x2_16x1_1x2
 
 
 
@@ -627,3 +630,215 @@ tesis1: 1 individuo por población = 2 haplotipos
     bcftools view -s "$S" -Oz -o "$OUT" "$IN_VCF"
     tabix -f -p vcf "$OUT"
 
+
+
+
+
+
+8) Multihetsep
+--------------------------------------------------------------
+
+tesis1: 4 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output
+    nano make_multihetsep_2inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=mh2_tesis1
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    TOOL="/lustre/scratch/mhoyosro/project1/SLIM/msmc-tools-master/generate_multihetsep.py"
+    
+    [ -s "$MASK" ] || exit 1
+    [ -f "$TOOL" ] || exit 1
+    
+    python "$TOOL" \
+        --mask "$MASK" --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p2_2inds/rep${REP}_p2_tsk_0.vcf.gz \
+        msmc2_pipeline/individual_vcfs_p2_2inds/rep${REP}_p2_tsk_1.vcf.gz \
+        > msmc2_pipeline/multihetsep_p2_2inds/rep${REP}_p2_2inds_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p3_2inds/rep${REP}_p3_tsk_260.vcf.gz \
+        msmc2_pipeline/individual_vcfs_p3_2inds/rep${REP}_p3_tsk_261.vcf.gz \
+        > msmc2_pipeline/multihetsep_p3_2inds/rep${REP}_p3_2inds_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p4_2inds/rep${REP}_p4_tsk_618.vcf.gz \
+        msmc2_pipeline/individual_vcfs_p4_2inds/rep${REP}_p4_tsk_619.vcf.gz \
+        > msmc2_pipeline/multihetsep_p4_2inds/rep${REP}_p4_2inds_AT.multihetsep.txt
+
+.. code-block:: bash
+
+    sbatch make_multihetsep_2inds.sh
+
+tesis1: 2 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    nano make_multihetsep_1ind.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=mh1_tesis1
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    TOOL="/lustre/scratch/mhoyosro/project1/SLIM/msmc-tools-master/generate_multihetsep.py"
+    
+    [ -s "$MASK" ] || exit 1
+    [ -f "$TOOL" ] || exit 1
+    
+    python "$TOOL" \
+        --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p2_1ind/rep${REP}_p2_tsk_0.vcf.gz \
+        > msmc2_pipeline/multihetsep_p2_1ind/rep${REP}_p2_1ind_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p3_1ind/rep${REP}_p3_tsk_260.vcf.gz \
+        > msmc2_pipeline/multihetsep_p3_1ind/rep${REP}_p3_1ind_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p4_1ind/rep${REP}_p4_tsk_618.vcf.gz \
+        > msmc2_pipeline/multihetsep_p4_1ind/rep${REP}_p4_1ind_AT.multihetsep.txt
+
+.. code-block:: bash
+
+    make_multihetsep_1ind.sh
+
+tesis2: 4 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output
+    nano make_multihetsep_2inds.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=mh2_tesis2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output || exit 1
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    TOOL="/lustre/scratch/mhoyosro/project1/SLIM/msmc-tools-master/generate_multihetsep.py"
+    
+    [ -s "$MASK" ] || exit 1
+    [ -f "$TOOL" ] || exit 1
+    
+    python "$TOOL" \
+        --mask "$MASK" --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p2_2inds/rep${REP}_p2_tsk_0.vcf.gz \
+        msmc2_pipeline/individual_vcfs_p2_2inds/rep${REP}_p2_tsk_1.vcf.gz \
+        > msmc2_pipeline/multihetsep_p2_2inds/rep${REP}_p2_2inds_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p3_2inds/rep${REP}_p3_tsk_100.vcf.gz \
+        msmc2_pipeline/individual_vcfs_p3_2inds/rep${REP}_p3_tsk_101.vcf.gz \
+        > msmc2_pipeline/multihetsep_p3_2inds/rep${REP}_p3_2inds_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p4_2inds/rep${REP}_p4_tsk_600.vcf.gz \
+        msmc2_pipeline/individual_vcfs_p4_2inds/rep${REP}_p4_tsk_601.vcf.gz \
+        > msmc2_pipeline/multihetsep_p4_2inds/rep${REP}_p4_2inds_AT.multihetsep.txt
+
+
+tesis2: 2 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    nano make_multihetsep_1ind.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=mh1_tesis2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=1
+    #SBATCH --array=1-100%10
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output || exit 1
+    
+    . "$HOME/conda/etc/profile.d/conda.sh"
+    conda activate alineador
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    
+    MASK="msmc2_pipeline/masks/chr1.mask.bed.gz"
+    TOOL="/lustre/scratch/mhoyosro/project1/SLIM/msmc-tools-master/generate_multihetsep.py"
+    
+    [ -s "$MASK" ] || exit 1
+    [ -f "$TOOL" ] || exit 1
+    
+    python "$TOOL" \
+        --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p2_1ind/rep${REP}_p2_tsk_0.vcf.gz \
+        > msmc2_pipeline/multihetsep_p2_1ind/rep${REP}_p2_1ind_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p3_1ind/rep${REP}_p3_tsk_100.vcf.gz \
+        > msmc2_pipeline/multihetsep_p3_1ind/rep${REP}_p3_1ind_AT.multihetsep.txt
+    
+    python "$TOOL" \
+        --mask "$MASK" \
+        msmc2_pipeline/individual_vcfs_p4_1ind/rep${REP}_p4_tsk_600.vcf.gz \
+        > msmc2_pipeline/multihetsep_p4_1ind/rep${REP}_p4_1ind_AT.multihetsep.txt
