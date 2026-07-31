@@ -944,3 +944,652 @@ tesis2: 2 haplotipos
         -p "$PATTERN" \
         -o msmc2_pipeline/msmc2_p4_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p4 \
         msmc2_pipeline/multihetsep_p4_2inds/rep${REP}_p4_2inds_AT.multihetsep.txt
+
+
+
+
+
+10) DIBUJAR EL MSMC2
+-------------------------------------------------------------
+tesis1: 
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output
+    nano plot_tesis1_msmc2_converged.py
+
+.. code-block:: bash
+
+    #!/usr/bin/env python3
+    
+    from pathlib import Path
+    import re
+    
+    import numpy as np
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    
+    
+    # ============================================================
+    # CONFIGURACIÓN
+    # ============================================================
+    
+    BASE = Path(
+        "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
+    )
+    
+    POPULATIONS = ["p2", "p3", "p4"]
+    
+    RESULT_DIR_TEMPLATE = (
+        "msmc2_pipeline/"
+        "msmc2_{population}_2inds_4haps_p1x2_16x1_1x2"
+    )
+    
+    FINAL_GENERATION = 5000
+    SPLIT_GENERATION = 1046
+    
+    # Tasa usada hasta ahora para convertir los resultados de MSMC2.
+    MU = 2e-7
+    
+    # Malla temporal común para resumir las réplicas.
+    GRID_STEP = 50
+    
+    # Soporte mínimo para dibujar un punto.
+    MIN_N = 10
+    
+    OUTPUT_DIR = (
+        BASE
+        / "msmc2_pipeline"
+        / "summary_pattern_A_4haps"
+    )
+    
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+    
+    FIGURE_PNG = (
+        OUTPUT_DIR
+        / "tesis1_MSMC2_pattern_A_4haps_converged.png"
+    )
+    
+    FIGURE_SVG = (
+        OUTPUT_DIR
+        / "tesis1_MSMC2_pattern_A_4haps_converged.svg"
+    )
+    
+    
+    # ============================================================
+    # FUNCIONES
+    # ============================================================
+    
+    def log_reached_20_iterations(log_path):
+        """
+        Devuelve True únicamente si el log interno de MSMC2 contiene
+        la iteración 20/20.
+        """
+    
+        if not log_path.is_file() or log_path.stat().st_size == 0:
+            return False
+    
+        with log_path.open(
+            "r",
+            encoding="utf-8",
+            errors="ignore",
+        ) as handle:
+    
+            for line in handle:
+                if "[20/20] Baumwelch iteration" in line:
+                    return True
+    
+        return False
+    
+    
+    def read_complete_replicate(
+        final_path,
+        log_path,
+        replicate,
+    ):
+        """
+        Lee una corrida únicamente cuando:
+    
+        1. el archivo .log alcanzó 20/20;
+        2. el archivo .final.txt existe y no está vacío;
+        3. las columnas necesarias son válidas.
+        """
+    
+        if not log_reached_20_iterations(log_path):
+            return None
+    
+        if (
+            not final_path.is_file()
+            or final_path.stat().st_size == 0
+        ):
+            print(
+                f"Advertencia: réplica {replicate} llegó a 20/20, "
+                f"pero falta {final_path.name}"
+            )
+            return None
+    
+        df = pd.read_csv(
+            final_path,
+            sep=r"\s+",
+        )
+    
+        required = {
+            "left_time_boundary",
+            "right_time_boundary",
+            "lambda",
+        }
+    
+        if not required.issubset(df.columns):
+            print(
+                f"Advertencia: columnas incorrectas en "
+                f"{final_path}"
+            )
+            return None
+    
+        for column in required:
+            df[column] = pd.to_numeric(
+                df[column],
+                errors="coerce",
+            )
+    
+        df = df.dropna(
+            subset=list(required)
+        ).copy()
+    
+        df = df[
+            np.isfinite(df["left_time_boundary"])
+            & np.isfinite(df["right_time_boundary"])
+            & np.isfinite(df["lambda"])
+            & (df["right_time_boundary"]
+               > df["left_time_boundary"])
+            & (df["lambda"] > 0)
+        ].copy()
+    
+        if df.empty:
+            return None
+    
+        # Límites de los intervalos expresados en generaciones
+        # antes del presente.
+        df["left_time_generations"] = (
+            df["left_time_boundary"] / MU
+        )
+    
+        df["right_time_generations"] = (
+            df["right_time_boundary"] / MU
+        )
+    
+        # Conversión de lambda a Ne diploide.
+        df["Ne_msmc2"] = (
+            1.0
+            / (2.0 * MU * df["lambda"])
+        )
+    
+        df["rep"] = replicate
+    
+        return df[
+            [
+                "rep",
+                "left_time_generations",
+                "right_time_generations",
+                "Ne_msmc2",
+            ]
+        ]
+    
+    
+    def evaluate_step_trajectory(
+        intervals,
+        generations_slim,
+    ):
+        """
+        Evalúa una trayectoria escalonada de MSMC2 sobre una malla
+        común de generaciones de SLiM.
+    
+        generation_slim = 5000 corresponde al presente.
+        generation_slim = 0 corresponde a 5000 generaciones atrás.
+        """
+    
+        time_before_present = (
+            FINAL_GENERATION
+            - generations_slim
+        )
+    
+        left = intervals[
+            "left_time_generations"
+        ].to_numpy()
+    
+        right = intervals[
+            "right_time_generations"
+        ].to_numpy()
+    
+        ne = intervals[
+            "Ne_msmc2"
+        ].to_numpy()
+    
+        order = np.argsort(left)
+    
+        left = left[order]
+        right = right[order]
+        ne = ne[order]
+    
+        values = np.full(
+            len(generations_slim),
+            np.nan,
+            dtype=float,
+        )
+    
+        # Para cada tiempo, localiza el último intervalo cuyo límite
+        # izquierdo sea menor o igual al tiempo consultado.
+        indices = (
+            np.searchsorted(
+                left,
+                time_before_present,
+                side="right",
+            )
+            - 1
+        )
+    
+        valid_index = indices >= 0
+    
+        candidate = indices[valid_index]
+        candidate_times = time_before_present[valid_index]
+    
+        inside_interval = (
+            candidate_times
+            >= left[candidate]
+        ) & (
+            candidate_times
+            < right[candidate]
+        )
+    
+        output_positions = np.where(valid_index)[0]
+        output_positions = output_positions[inside_interval]
+        candidate = candidate[inside_interval]
+    
+        values[output_positions] = ne[candidate]
+    
+        return values
+    
+    
+    def load_population(population):
+        """
+        Carga todas las réplicas convergentes de una población y las
+        proyecta sobre la misma malla temporal.
+        """
+    
+        result_dir = (
+            BASE
+            / RESULT_DIR_TEMPLATE.format(
+                population=population
+            )
+        )
+    
+        grid = np.arange(
+            0,
+            FINAL_GENERATION + GRID_STEP,
+            GRID_STEP,
+            dtype=float,
+        )
+    
+        trajectories = []
+        accepted_replicates = []
+        rejected_replicates = []
+    
+        for replicate in range(1, 101):
+    
+            prefix = (
+                result_dir
+                / f"rep{replicate}_{population}"
+            )
+    
+            log_path = Path(
+                str(prefix) + ".log"
+            )
+    
+            final_path = Path(
+                str(prefix) + ".final.txt"
+            )
+    
+            intervals = read_complete_replicate(
+                final_path=final_path,
+                log_path=log_path,
+                replicate=replicate,
+            )
+    
+            if intervals is None:
+                rejected_replicates.append(
+                    replicate
+                )
+                continue
+    
+            values = evaluate_step_trajectory(
+                intervals=intervals,
+                generations_slim=grid,
+            )
+    
+            if not np.isfinite(values).any():
+                rejected_replicates.append(
+                    replicate
+                )
+                continue
+    
+            trajectories.append(values)
+            accepted_replicates.append(
+                replicate
+            )
+    
+        if not trajectories:
+            raise RuntimeError(
+                f"No se encontraron corridas convergentes "
+                f"para {population}."
+            )
+    
+        matrix = np.vstack(
+            trajectories
+        )
+    
+        with np.errstate(
+            invalid="ignore",
+        ):
+            median = np.nanmedian(
+                matrix,
+                axis=0,
+            )
+    
+            lo = np.nanquantile(
+                matrix,
+                0.025,
+                axis=0,
+            )
+    
+            hi = np.nanquantile(
+                matrix,
+                0.975,
+                axis=0,
+            )
+    
+        n = np.sum(
+            np.isfinite(matrix),
+            axis=0,
+        )
+    
+        summary = pd.DataFrame({
+            "population": population,
+            "generation_slim": grid.astype(int),
+            "median_Ne_msmc2": median,
+            "lo_2.5": lo,
+            "hi_97.5": hi,
+            "n": n,
+        })
+    
+        # No dibujar puntos con soporte insuficiente.
+        unsupported = (
+            summary["n"] < MIN_N
+        )
+    
+        summary.loc[
+            unsupported,
+            [
+                "median_Ne_msmc2",
+                "lo_2.5",
+                "hi_97.5",
+            ],
+        ] = np.nan
+    
+        return (
+            summary,
+            accepted_replicates,
+            rejected_replicates,
+        )
+    
+    
+    # ============================================================
+    # CARGAR Y RESUMIR
+    # ============================================================
+    
+    summaries = {}
+    audit_rows = []
+    
+    for population in POPULATIONS:
+    
+        (
+            summary,
+            accepted,
+            rejected,
+        ) = load_population(
+            population
+        )
+    
+        summaries[population] = summary
+    
+        summary_path = (
+            OUTPUT_DIR
+            / (
+                f"tesis1_{population}_"
+                f"MSMC2_pattern_A_4haps_summary.csv"
+            )
+        )
+    
+        summary.to_csv(
+            summary_path,
+            index=False,
+        )
+    
+        for replicate in accepted:
+            audit_rows.append({
+                "population": population,
+                "rep": replicate,
+                "status": "converged_20_of_20",
+            })
+    
+        for replicate in rejected:
+            audit_rows.append({
+                "population": population,
+                "rep": replicate,
+                "status": "not_converged_or_missing",
+            })
+    
+        print(
+            f"{population}: "
+            f"{len(accepted)} réplicas convergentes; "
+            f"{len(rejected)} excluidas."
+        )
+    
+        print(
+            f"Resumen guardado en: {summary_path}"
+        )
+    
+    
+    audit = pd.DataFrame(
+        audit_rows
+    )
+    
+    audit_path = (
+        OUTPUT_DIR
+        / "tesis1_MSMC2_pattern_A_4haps_audit.csv"
+    )
+    
+    audit.to_csv(
+        audit_path,
+        index=False,
+    )
+    
+    print(
+        f"Auditoría guardada en: {audit_path}"
+    )
+    
+    
+    # ============================================================
+    # FIGURA
+    # ============================================================
+    
+    fig, axes = plt.subplots(
+        3,
+        1,
+        figsize=(11, 13),
+        sharex=True,
+    )
+    
+    for ax, population in zip(
+        axes,
+        POPULATIONS,
+    ):
+    
+        summary = summaries[
+            population
+        ]
+    
+        valid = (
+            np.isfinite(
+                summary["median_Ne_msmc2"]
+            )
+            & np.isfinite(
+                summary["lo_2.5"]
+            )
+            & np.isfinite(
+                summary["hi_97.5"]
+            )
+            & (
+                summary["median_Ne_msmc2"]
+                > 0
+            )
+            & (
+                summary["lo_2.5"]
+                > 0
+            )
+            & (
+                summary["hi_97.5"]
+                > 0
+            )
+        )
+    
+        plot_data = summary.loc[
+            valid
+        ].copy()
+    
+        n_replicates = audit[
+            (
+                audit["population"]
+                == population
+            )
+            & (
+                audit["status"]
+                == "converged_20_of_20"
+            )
+        ]["rep"].nunique()
+    
+        line = ax.step(
+            plot_data["generation_slim"],
+            plot_data["median_Ne_msmc2"],
+            where="mid",
+            linewidth=2,
+            label=(
+                f"Median MSMC2 "
+                f"(n = {n_replicates})"
+            ),
+        )
+    
+        line_color = line[0].get_color()
+    
+        ax.fill_between(
+            plot_data["generation_slim"],
+            plot_data["lo_2.5"],
+            plot_data["hi_97.5"],
+            step="mid",
+            alpha=0.20,
+            color=line_color,
+            label="Empirical 95% interval",
+        )
+    
+        ax.axvline(
+            SPLIT_GENERATION,
+            linestyle="--",
+            linewidth=1.3,
+            color="black",
+            label="Population split",
+        )
+    
+        ax.set_title(
+            population
+        )
+    
+        ax.set_ylabel(
+            r"$N_e$ inferred by MSMC2"
+        )
+    
+        ax.set_yscale(
+            "log"
+        )
+        
+    # Establecer el inicio del eje Y en 10^2 (100)
+        ax.set_ylim(bottom=100)
+        
+        ax.grid(
+            axis="y",
+            which="both",
+            alpha=0.25,
+        )
+    
+        ax.spines[
+            "top"
+        ].set_visible(False)
+    
+        ax.spines[
+            "right"
+        ].set_visible(False)
+    
+        ax.legend(
+            frameon=False,
+        )
+    
+    
+    axes[-1].set_xlabel(
+        "SLiM generation"
+    )
+    
+    # Presente a la izquierda.
+    axes[-1].set_xlim(
+        FINAL_GENERATION,
+        0,
+    )
+    
+    fig.suptitle(
+        (
+            "Simulation 1: MSMC2 trajectories from convergent runs\n"
+            "4 haplotypes; pattern 1*2+16*1+1*2"
+        ),
+        fontsize=16,
+    )
+    
+    fig.tight_layout(
+        rect=[0, 0, 1, 0.95]
+    )
+    
+    fig.savefig(
+        FIGURE_PNG,
+        dpi=400,
+        bbox_inches="tight",
+        facecolor="white",
+    )
+    
+    fig.savefig(
+        FIGURE_SVG,
+        bbox_inches="tight",
+        facecolor="white",
+    )
+    
+    plt.close(fig)
+    
+    print()
+    print("Figura creada:")
+    print(FIGURE_PNG)
+    print(FIGURE_SVG)
+    print()
+    print(
+        "Solo se incluyeron corridas cuyo log "
+        "alcanzó [20/20] Baumwelch iteration."
+    )
+
