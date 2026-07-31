@@ -239,5 +239,63 @@ Y ahora lanzalo:
   
   sbatch run_neutral_vcf_AT.sh
 
-  
-                  
+
+
+4) Crear la mascara
+-------------------
+
+Una máscara le dice a MSMC2: "Estas posiciones del genoma son confiables. Puedes usarlas.
+En datos reales, una máscara excluye:
+
+| ·regiones sin cobertura,
+| ·Ns del ensamblaje,
+| ·regiones repetitivas imposibles de genotipar,
+| ·regiones de mala calidad.
+
+ejemplo:
+
+| ``chr1   0        253422``
+| ``chr1   340000   890000``
+| ``chr1   950000   1200000``
+
+Eso signifca del cromosoma 1 usar únicamente de 0 a 253422 luego de 340000 a 890000 y despues de 950000 a 1200000 que se ignore lo demás.
+
+En la simulacion en cambio todo el cromosoma es valido.
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output
+    mkdir -p msmc2_pipeline/masks
+    printf "chr1\t0\t50000000\n" > msmc2_pipeline/masks/chr1.mask.bed
+    bgzip -f msmc2_pipeline/masks/chr1.mask.bed
+    tabix -f -p bed msmc2_pipeline/masks/chr1.mask.bed.gz
+
+
+
+5) crear las carpetas de trabajo para 2 haplotipos y 4 haplotipos
+-----------------------------------------------------------------
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output
+    mkdir -p \
+    msmc2_pipeline/individual_vcfs_p2_1ind \
+    msmc2_pipeline/individual_vcfs_p3_1ind \
+    msmc2_pipeline/individual_vcfs_p4_1ind \
+    msmc2_pipeline/multihetsep_p2_1ind \
+    msmc2_pipeline/multihetsep_p3_1ind \
+    msmc2_pipeline/multihetsep_p4_1ind \
+    msmc2_pipeline/msmc2_p2_1ind_2haps_p30x1_10x2 \
+    msmc2_pipeline/msmc2_p3_1ind_2haps_p30x1_10x2 \
+    msmc2_pipeline/msmc2_p4_1ind_2haps_p30x1_10x2 \
+    msmc2_pipeline/individual_vcfs_p2_2inds \
+    msmc2_pipeline/individual_vcfs_p3_2inds \
+    msmc2_pipeline/individual_vcfs_p4_2inds \
+    msmc2_pipeline/multihetsep_p2_2inds \
+    msmc2_pipeline/multihetsep_p3_2inds \
+    msmc2_pipeline/multihetsep_p4_2inds \
+    msmc2_pipeline/msmc2_p2_2inds_4haps_p30x1_10x2 \
+    msmc2_pipeline/msmc2_p3_2inds_4haps_p30x1_10x2 \
+    msmc2_pipeline/msmc2_p4_2inds_4haps_p30x1_10x2
+      
+                      
