@@ -304,5 +304,72 @@ En la simulacion en cambio todo el cromosoma es valido.
     msmc2_pipeline/individual_vcfs_p2_2inds \
     msmc2_pipeline/individual_vcfs_p3_2inds \
     msmc2_pipeline/individual_vcfs_p4_2inds
-      
-                      
+
+
+
+
+
+6) Identificar las poblaciones 
+-------------------------------
+
+``1`` Este paso es muy importante porque debemos cargar el .trees; ``2`` identificar los individuos que tienen nodos de muestra; ``3`` determinar la población de cada individuo; ``4`` reproducir el orden con el que tskit.write_vcf() asigna los nombres tsk_0, tsk_1, etc.; ``5`` imprimir el primer y último tsk_* de cada población.
+
+Así confirmamos que para dos individuos por población podemos usar:
+
+| ``p2: tsk_0 y tsk_1``
+| ``p3: tsk_260 y tsk_261``
+| ``p4: tsk_618 y tsk_619``
+
+
+.. code-block:: bash
+
+    nano check_vcf_sample_populations.py
+
+.. code-block:: bash
+
+    import tskit
+    from collections import defaultdict
+    
+    # Cargar una réplica
+    ts = tskit.load("trees/tesis2_rep1_sampled.trees")
+    
+    sample_nodes = set(ts.samples())
+    by_population = defaultdict(list)
+    
+    # tsk_0, tsk_1, etc. siguen el orden de los individuos
+    # que tienen nodos de muestra dentro del tree sequence.
+    vcf_index = 0
+    
+    for individual in ts.individuals():
+    
+        # Nodos de este individuo que están presentes como muestras.
+        nodes = [node for node in individual.nodes if node in sample_nodes]
+    
+        # Ignorar individuos que no aparecen en el VCF.
+        if not nodes:
+            continue
+    
+        # Los nodos de un individuo pertenecen a la misma población.
+        population_id = ts.node(nodes[0]).population
+        population_metadata = ts.population(population_id).metadata
+    
+        # En los archivos de SLiM, normalmente aparece el nombre p2, p3 o p4.
+        population_name = population_metadata.get(
+            "name",
+            f"population_{population_id}"
+        )
+    
+        sample_name = f"tsk_{vcf_index}"
+        by_population[population_name].append(sample_name)
+    
+        vcf_index += 1
+    
+    
+    print("Rangos de muestras del VCF:\n")
+    
+    for population_name, samples in by_population.items():
+        print(
+            f"{population_name}: "
+            f"{samples[0]} hasta {samples[-1]} "
+            f"({len(samples)} individuos)"
+        )
