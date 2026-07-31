@@ -842,3 +842,105 @@ tesis2: 2 haplotipos
         --mask "$MASK" \
         msmc2_pipeline/individual_vcfs_p4_1ind/rep${REP}_p4_tsk_600.vcf.gz \
         > msmc2_pipeline/multihetsep_p4_1ind/rep${REP}_p4_1ind_AT.multihetsep.txt
+
+
+
+
+
+9) MSMC2
+--------------------------------------------------------------
+tesis1: 2 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output
+    nano run_msmc2_tesis1_4haps_pattern_A.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=msmcA4_t1
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=4
+    #SBATCH --array=1-100%50
+    #SBATCH --time=12:00:00
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+    
+    MSMC2="/lustre/work/mhoyosro/software/msmc2-2.1.4/build/release/msmc2"
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    PATTERN="1*2+16*1+1*2"
+    
+    "$MSMC2" \
+        -t 4 \
+        -p "$PATTERN" \
+        -o msmc2_pipeline/msmc2_p2_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p2 \
+        msmc2_pipeline/multihetsep_p2_2inds/rep${REP}_p2_2inds_AT.multihetsep.txt
+    
+    "$MSMC2" \
+        -t 4 \
+        -p "$PATTERN" \
+        -o msmc2_pipeline/msmc2_p3_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p3 \
+        msmc2_pipeline/multihetsep_p3_2inds/rep${REP}_p3_2inds_AT.multihetsep.txt
+    
+    "$MSMC2" \
+        -t 4 \
+        -p "$PATTERN" \
+        -o msmc2_pipeline/msmc2_p4_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p4 \
+        msmc2_pipeline/multihetsep_p4_2inds/rep${REP}_p4_2inds_AT.multihetsep.txt
+
+.. code-block:: bash
+
+    sbatch run_msmc2_tesis1_4haps_pattern_A.sh
+
+tesis2: 2 haplotipos
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output
+    nano run_msmc2_tesis2_4haps_pattern_A.sh
+
+.. code-block:: bash
+
+    #!/bin/bash
+    #SBATCH --job-name=msmcA4_t2
+    #SBATCH --output=msmc2_pipeline/logs/%x_%A_%a.out
+    #SBATCH --error=msmc2_pipeline/logs/%x_%A_%a.err
+    #SBATCH --partition=nocona
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=4
+    #SBATCH --array=1-100%50
+    #SBATCH --time=12:00:00
+    
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output || exit 1
+    
+    MSMC2="/lustre/work/mhoyosro/software/msmc2-2.1.4/build/release/msmc2"
+    
+    REP=${SLURM_ARRAY_TASK_ID}
+    PATTERN="1*2+16*1+1*2"
+    
+    "$MSMC2" \
+        -t 4 \
+        -p "$PATTERN" \
+        -o msmc2_pipeline/msmc2_p2_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p2 \
+        msmc2_pipeline/multihetsep_p2_2inds/rep${REP}_p2_2inds_AT.multihetsep.txt
+    
+    "$MSMC2" \
+        -t 4 \
+        -p "$PATTERN" \
+        -o msmc2_pipeline/msmc2_p3_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p3 \
+        msmc2_pipeline/multihetsep_p3_2inds/rep${REP}_p3_2inds_AT.multihetsep.txt
+    
+    "$MSMC2" \
+        -t 4 \
+        -p "$PATTERN" \
+        -o msmc2_pipeline/msmc2_p4_2inds_4haps_p1x2_16x1_1x2/rep${REP}_p4 \
+        msmc2_pipeline/multihetsep_p4_2inds/rep${REP}_p4_2inds_AT.multihetsep.txt
