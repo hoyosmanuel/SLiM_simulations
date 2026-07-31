@@ -296,6 +296,13 @@ En la simulacion en cambio todo el cromosoma es valido.
     msmc2_pipeline/multihetsep_p4_2inds \
     msmc2_pipeline/msmc2_p2_2inds_4haps_p30x1_10x2 \
     msmc2_pipeline/msmc2_p3_2inds_4haps_p30x1_10x2 \
-    msmc2_pipeline/msmc2_p4_2inds_4haps_p30x1_10x2
+    msmc2_pipeline/msmc2_p4_2inds_4haps_p30x1_10x2 \
+    msmc2_pipeline/logs \
+    msmc2_pipeline/individual_vcfs_p2_1ind \
+    msmc2_pipeline/individual_vcfs_p3_1ind \
+    msmc2_pipeline/individual_vcfs_p4_1ind \
+    msmc2_pipeline/individual_vcfs_p2_2inds \
+    msmc2_pipeline/individual_vcfs_p3_2inds \
+    msmc2_pipeline/individual_vcfs_p4_2inds
       
                       
