@@ -323,6 +323,7 @@ Así confirmamos que para dos individuos por población podemos usar:
 
 .. code-block:: bash
 
+    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis2_output
     nano check_vcf_sample_populations.py
 
 .. code-block:: bash
@@ -334,42 +335,39 @@ Así confirmamos que para dos individuos por población podemos usar:
     ts = tskit.load("trees/tesis2_rep1_sampled.trees")
     
     sample_nodes = set(ts.samples())
-    by_population = defaultdict(list)
+    populations = defaultdict(list)
     
-    # tsk_0, tsk_1, etc. siguen el orden de los individuos
-    # que tienen nodos de muestra dentro del tree sequence.
-    vcf_index = 0
+    # write_vcf() nombra los individuos como tsk_0, tsk_1, etc.
+    vcf_number = 0
     
     for individual in ts.individuals():
     
-        # Nodos de este individuo que están presentes como muestras.
-        nodes = [node for node in individual.nodes if node in sample_nodes]
+        nodes = [n for n in individual.nodes if n in sample_nodes]
     
-        # Ignorar individuos que no aparecen en el VCF.
         if not nodes:
             continue
     
-        # Los nodos de un individuo pertenecen a la misma población.
-        population_id = ts.node(nodes[0]).population
-        population_metadata = ts.population(population_id).metadata
+        pop_id = ts.node(nodes[0]).population
+        pop_name = ts.population(pop_id).metadata.get("name", f"pop_{pop_id}")
     
-        # En los archivos de SLiM, normalmente aparece el nombre p2, p3 o p4.
-        population_name = population_metadata.get(
-            "name",
-            f"population_{population_id}"
-        )
+        populations[pop_name].append(f"tsk_{vcf_number}")
+        vcf_number += 1
     
-        sample_name = f"tsk_{vcf_index}"
-        by_population[population_name].append(sample_name)
-    
-        vcf_index += 1
-    
-    
-    print("Rangos de muestras del VCF:\n")
-    
-    for population_name, samples in by_population.items():
+    for pop_name, samples in populations.items():
         print(
-            f"{population_name}: "
-            f"{samples[0]} hasta {samples[-1]} "
+            f"{pop_name}: {samples[0]} hasta {samples[-1]} "
             f"({len(samples)} individuos)"
         )
+
+Anota los números que te salgan. En este caso salieron para tesis2:
+
+| p2: tsk_0 hasta tsk_99 (100 individuos)
+| p3: tsk_100 hasta tsk_599 (500 individuos)
+| p4: tsk_600 hasta tsk_849 (250 individuos)
+| 
+y para tesis1:
+
+| p2: tsk_0 hasta tsk_259 (260 individuos)
+| p3: tsk_260 hasta tsk_617 (358 individuos)
+| p4: tsk_618 hasta tsk_922 (305 individuos)
+
