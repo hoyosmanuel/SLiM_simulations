@@ -2841,13 +2841,20 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: python 
 
-    nano merger.py
+    nano merger_prevalent_origins.py
 
 .. code-block:: python 
 
+    #!/usr/bin/env python3
+    
     from pathlib import Path
     import pandas as pd
     import re
+    
+    
+    # =============================================================================
+    # PATHS
+    # =============================================================================
     
     DEMOGRAPHY_DIR = Path(
         "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output"
@@ -2855,73 +2862,218 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     
     COUNTS_DIR = Path(
         "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/"
-        "analisis/highfreq_unique_tables/generation_count_tables"
+        "analisis/highfreq_unique_tables/origin_generation_count_tables"
     )
     
     OUTPUT_DIR = Path(
         "/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output/"
-        "merged_with_highfreq_TE_counts"
+        "merged_with_prevalent_TE_origins"
     )
     
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+    
+    
+    # =============================================================================
+    # LOCATE DEMOGRAPHIC FILES
+    # =============================================================================
     
     rep_files = sorted(
         DEMOGRAPHY_DIR.glob("tesis1_rep*.txt"),
-        key=lambda p: int(re.search(r"rep(\d+)", p.name).group(1))
+        key=lambda path: int(
+            re.search(
+                r"rep(\d+)",
+                path.name,
+            ).group(1)
+        ),
     )
     
-    print(f"Found {len(rep_files)} demographic files")
+    print(
+        f"Found {len(rep_files)} demographic files",
+        flush=True,
+    )
+    
+    
+    # =============================================================================
+    # MERGE EACH REPLICATE
+    # =============================================================================
+    
+    n_merged = 0
+    n_missing = 0
     
     for rep_file in rep_files:
     
-        m = re.search(r"rep(\d+)", rep_file.name)
-    
-        if m is None:
-            continue
-    
-        rep_id = int(m.group(1))
-    
-        count_files = list(
-            COUNTS_DIR.glob(
-                f"tesis1_{rep_id}_highfreq_generation_counts.csv"
-            )
+        match = re.search(
+            r"rep(\d+)",
+            rep_file.name,
         )
     
-        if len(count_files) == 0:
-            print(f"Missing counts file for rep {rep_id}")
+        if match is None:
+            print(
+                f"Could not extract replicate from {rep_file.name}",
+                flush=True,
+            )
             continue
     
-        if len(count_files) > 1:
-            raise RuntimeError(f"Multiple count files found for rep {rep_id}: {count_files}")
+        rep_id = int(match.group(1))
     
-        count_file = count_files[0]
+        count_file = (
+            COUNTS_DIR
+            / f"tesis1_{rep_id}_prevalent_origin_counts.csv"
+        )
     
-        print(f"Merging rep {rep_id}")
-        print(f"  demo:   {rep_file.name}")
-        print(f"  counts: {count_file.name}")
+        if not count_file.exists():
+            print(
+                f"Missing origin-count file for replicate {rep_id}: "
+                f"{count_file}",
+                flush=True,
+            )
+            n_missing += 1
+            continue
     
-        demo = pd.read_csv(rep_file, sep="\t")
-        counts = pd.read_csv(count_file)
+        print(
+            f"Merging replicate {rep_id}",
+            flush=True,
+        )
     
-        demo["Generation"] = pd.to_numeric(demo["Generation"], errors="coerce")
-        counts["Generation"] = pd.to_numeric(counts["Generation"], errors="coerce")
+        print(
+            f"  demographic file: {rep_file.name}",
+            flush=True,
+        )
     
-        demo = demo.dropna(subset=["Generation"])
-        counts = counts.dropna(subset=["Generation"])
+        print(
+            f"  origin counts:    {count_file.name}",
+            flush=True,
+        )
     
-        demo["Generation"] = demo["Generation"].astype(int)
-        counts["Generation"] = counts["Generation"].astype(int)
+        demo = pd.read_csv(
+            rep_file,
+            sep="\t",
+        )
+    
+        counts = pd.read_csv(
+            count_file,
+        )
+    
+    
+        # =========================================================================
+        # VALIDATE REQUIRED GENERATION COLUMN
+        # =========================================================================
+    
+        if "Generation" not in demo.columns:
+            raise RuntimeError(
+                f"Generation column missing from {rep_file}"
+            )
+    
+        if "Generation" not in counts.columns:
+            raise RuntimeError(
+                f"Generation column missing from {count_file}"
+            )
+    
+    
+        # =========================================================================
+        # CLEAN GENERATION VALUES
+        # =========================================================================
+    
+        demo["Generation"] = pd.to_numeric(
+            demo["Generation"],
+            errors="coerce",
+        )
+    
+        counts["Generation"] = pd.to_numeric(
+            counts["Generation"],
+            errors="coerce",
+        )
+    
+        demo = demo.dropna(
+            subset=["Generation"],
+        ).copy()
+    
+        counts = counts.dropna(
+            subset=["Generation"],
+        ).copy()
+    
+        demo["Generation"] = (
+            demo["Generation"]
+            .astype(int)
+        )
+    
+        counts["Generation"] = (
+            counts["Generation"]
+            .astype(int)
+        )
+    
+    
+        # =========================================================================
+        # CHECK FOR DUPLICATE GENERATIONS
+        # =========================================================================
+    
+        if demo["Generation"].duplicated().any():
+            duplicated = (
+                demo.loc[
+                    demo["Generation"].duplicated(
+                        keep=False
+                    ),
+                    "Generation",
+                ]
+                .unique()
+            )
+    
+            raise RuntimeError(
+                f"Duplicate demographic generations in replicate {rep_id}: "
+                f"{duplicated[:20]}"
+            )
+    
+        if counts["Generation"].duplicated().any():
+            duplicated = (
+                counts.loc[
+                    counts["Generation"].duplicated(
+                        keep=False
+                    ),
+                    "Generation",
+                ]
+                .unique()
+            )
+    
+            raise RuntimeError(
+                f"Duplicate count generations in replicate {rep_id}: "
+                f"{duplicated[:20]}"
+            )
+    
+    
+        # =========================================================================
+        # IDENTIFY TE COUNT COLUMNS
+        # =========================================================================
+    
+        te_cols = [
+            column
+            for column in counts.columns
+            if column != "Generation"
+        ]
+    
+        if not te_cols:
+            raise RuntimeError(
+                f"No TE count columns found in {count_file}"
+            )
+    
+    
+        # =========================================================================
+        # MERGE
+        # =========================================================================
     
         merged = demo.merge(
             counts,
             on="Generation",
-            how="left"
+            how="left",
+            validate="one_to_one",
         )
     
-        te_cols = [
-            c for c in counts.columns
-            if c != "Generation"
-        ]
+    
+        # =========================================================================
+        # GENERATIONS WITHOUT TE ORIGINS BECOME ZERO
+        # =========================================================================
     
         merged[te_cols] = (
             merged[te_cols]
@@ -2929,20 +3081,80 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
             .astype(int)
         )
     
-        outfile = (
-            OUTPUT_DIR /
-            f"tesis1_rep{rep_id}_merged.txt"
+    
+        # =========================================================================
+        # VALIDATION
+        # =========================================================================
+    
+        if len(merged) != len(demo):
+            raise RuntimeError(
+                f"Row count changed after merging replicate {rep_id}: "
+                f"demography={len(demo)}, merged={len(merged)}"
+            )
+    
+        total_origin_events = int(
+            merged[te_cols]
+            .to_numpy()
+            .sum()
+        )
+    
+    
+        # =========================================================================
+        # WRITE OUTPUT
+        # =========================================================================
+    
+        output_file = (
+            OUTPUT_DIR
+            / f"tesis1_rep{rep_id}_merged_prevalent_origins.txt"
         )
     
         merged.to_csv(
-            outfile,
+            output_file,
             sep="\t",
-            index=False
+            index=False,
         )
     
-        print(f"  saved {outfile}")
+        print(
+            f"  TE origin events: {total_origin_events}",
+            flush=True,
+        )
     
-    print("Done.")
+        print(
+            f"  saved: {output_file}",
+            flush=True,
+        )
+    
+        n_merged += 1
+    
+    
+    # =============================================================================
+    # FINAL REPORT
+    # =============================================================================
+    
+    print(
+        "",
+        flush=True,
+    )
+    
+    print(
+        "Merge completed.",
+        flush=True,
+    )
+    
+    print(
+        f"Replicates merged: {n_merged}",
+        flush=True,
+    )
+    
+    print(
+        f"Replicates missing count files: {n_missing}",
+        flush=True,
+    )
+    
+    print(
+        f"Output directory: {OUTPUT_DIR}",
+        flush=True,
+    )
 
 
 7) Lanzar el mezclador
@@ -2950,7 +3162,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: python 
 
-    python3 merger.py
+    python3 merger_prevalent_origins.py
 
 
 8) DIBUJAR!!!!!!
