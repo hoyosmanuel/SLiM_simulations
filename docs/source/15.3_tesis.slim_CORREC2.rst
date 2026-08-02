@@ -2807,7 +2807,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 
 .. code-block:: bash
 
-  nano run_highfreq_counts.sh
+  nano run_highfreq_counts2.sh
 
 .. code-block:: python 
 
@@ -2819,7 +2819,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     #SBATCH --nodes=1
     #SBATCH --ntasks=1
     #SBATCH --cpus-per-task=1
-    #SBATCH --array=1-100%5
+    #SBATCH --array=1-100
     
     cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
     
@@ -2829,7 +2829,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     . $HOME/conda/etc/profile.d/conda.sh
     conda activate biopython
     
-    python3 make_highfreq_generation_counts.py ${SLURM_ARRAY_TASK_ID}
+    python3 make_prevalent_origin_generation_counts_corrected.py ${SLURM_ARRAY_TASK_ID}
 
 
 
