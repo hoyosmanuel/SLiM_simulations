@@ -2812,7 +2812,7 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
 .. code-block:: python 
 
     #!/bin/bash
-    #SBATCH --job-name=hiFqT1
+    #SBATCH --job-name=hiFqOriginT1
     #SBATCH --output=logs/%x_%A_%a.out
     #SBATCH --error=logs/%x_%A_%a.err
     #SBATCH --partition=nocona
@@ -2821,16 +2821,19 @@ Este script identifica los elementos transponibles (TEs) que al final de la simu
     #SBATCH --cpus-per-task=1
     #SBATCH --array=1-100
     
-    cd /lustre/scratch/mhoyosro/project1/SLIM/tesis1_output || exit 1
+    set -euo pipefail
     
-    mkdir -p logs
-    mkdir -p analisis/highfreq_unique_tables/generation_count_tables
+    ROOT="/lustre/scratch/mhoyosro/project1/SLIM"
+    BASE="${ROOT}/tesis1_output"
     
-    . $HOME/conda/etc/profile.d/conda.sh
+    cd "${BASE}" || exit 1
+    
+    . "${HOME}/conda/etc/profile.d/conda.sh"
     conda activate biopython
     
-    python3 make_prevalent_origin_generation_counts_corrected.py ${SLURM_ARRAY_TASK_ID}
-
+    python3 \
+      "${BASE}/make_prevalent_origin_generation_counts_corrected.py" \
+      "${SLURM_ARRAY_TASK_ID}"
 
 
 6) Crear un Mezclador
