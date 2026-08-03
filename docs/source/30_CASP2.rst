@@ -106,7 +106,11 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     SHANNON_Y_MIN = 0
     SHANNON_Y_MAX = 1.45
     
-    SHANNON_CENTRAL_STATISTIC = "median"
+    SHANNON_CENTRAL_STATISTIC = "mean"
+    
+    # Exclude the initialization bin (Generation_bin = 26) from the
+    # Shannon GAM and split-local event analysis.
+    EXCLUDE_FIRST_SHANNON_BIN = True
     
     # Change only these two values to run a different GAM configuration.
     N_SPLINES_SHANNON = 12
@@ -117,10 +121,25 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     
     DPI = 400
     
+    # Separate colors make the two GAM trajectories easier to distinguish.
+    COALESCENCE_GAM_COLOR = "#ff008d"
+    COALESCENCE_GAM_HALO = "#ff9bd2"
+    SHANNON_GAM_COLOR = "C0"
+    SHANNON_GAM_HALO = "#A8D5A2"
+    
     # Automatically propagated to folders, filenames, titles and diagnostics.
+    SHANNON_STAT_TAG = SHANNON_CENTRAL_STATISTIC
+    FIRST_BIN_TAG = (
+        "withoutFirstShannonBin"
+        if EXCLUDE_FIRST_SHANNON_BIN
+        else "withFirstShannonBin"
+    )
+    
     GAM_CONFIG_TAG = (
         f"kShannon{N_SPLINES_SHANNON}_"
-        f"kCoalescence{N_SPLINES_COALESCENCE}"
+        f"kCoalescence{N_SPLINES_COALESCENCE}_"
+        f"Shannon{SHANNON_STAT_TAG}_"
+        f"{FIRST_BIN_TAG}"
     )
     
     OUTPUT_DIR = (
@@ -209,6 +228,17 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
             .drop_duplicates("Generation_bin")
             .reset_index(drop=True)
         )
+    
+        if EXCLUDE_FIRST_SHANNON_BIN and not dataframe.empty:
+            first_bin = float(dataframe["Generation_bin"].min())
+            dataframe = dataframe.loc[
+                dataframe["Generation_bin"] > first_bin
+            ].reset_index(drop=True)
+    
+            print(
+                f"  Excluded first Shannon bin "
+                f"(Generation_bin={first_bin:g})"
+            )
     
         return dataframe
     
@@ -313,7 +343,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
         Fit one penalized GAM.
     
         Shannon:
-            median Shannon is fitted on its original scale.
+            mean Shannon is fitted on its original scale.
     
         Coalescence:
             log(median Ne) is fitted and predictions are back-transformed.
@@ -603,11 +633,11 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
             COALESCENCE_Y_MAX,
         )
     
-        # Soft green halo.
+        # Soft pink halo around the coalescence GAM.
         axis.plot(
             gam_x,
             gam_fit_display,
-            color="#A8D5A2",
+            color=COALESCENCE_GAM_HALO,
             linewidth=5.2,
             alpha=0.70,
             solid_capstyle="round",
@@ -617,7 +647,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
         axis.plot(
             gam_x,
             gam_fit_display,
-            color="C0",
+            color=COALESCENCE_GAM_COLOR,
             linewidth=2.2,
             solid_capstyle="round",
             zorder=4,
@@ -687,11 +717,11 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
         gam_x = gam_dataframe["generation"].to_numpy(dtype=float)
         gam_fit = gam_dataframe["fit"].to_numpy(dtype=float)
     
-        # Soft green halo.
+        # Soft halo around the Shannon GAM.
         axis.plot(
             gam_x,
             gam_fit,
-            color="#A8D5A2",
+            color=SHANNON_GAM_HALO,
             linewidth=5.2,
             alpha=0.70,
             solid_capstyle="round",
@@ -701,7 +731,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
         axis.plot(
             gam_x,
             gam_fit,
-            color="C0",
+            color=SHANNON_GAM_COLOR,
             linewidth=2.2,
             solid_capstyle="round",
             zorder=4,
@@ -920,7 +950,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     )
     
     figure.suptitle(
-        "GAM-smoothed temporal comparison of prevalent-TE origin diversity "
+        "GAM-smoothed temporal comparison of mean prevalent-TE origin diversity "
         "and pair-coalescence history "
         f"(k Shannon = {N_SPLINES_SHANNON}; "
         f"k coalescence = {N_SPLINES_COALESCENCE})",
@@ -1054,14 +1084,21 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
             linewidth=0.80,
             marker="o",
             markersize=4,
-            label="Observed Shannon median",
+            label="Observed Shannon mean",
         ),
         Line2D(
             [0],
             [0],
-            color="C0",
+            color=COALESCENCE_GAM_COLOR,
             linewidth=2.2,
-            label="GAM smooth",
+            label="Coalescence GAM smooth",
+        ),
+        Line2D(
+            [0],
+            [0],
+            color=SHANNON_GAM_COLOR,
+            linewidth=2.2,
+            label="Shannon GAM smooth",
         ),
         Patch(
             facecolor="0.85",
@@ -1086,7 +1123,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
         handles=legend_handles,
         loc="upper center",
         bbox_to_anchor=(0.5, 0.958),
-        ncol=5,
+        ncol=6,
         frameon=False,
         fontsize=9,
     )
@@ -1140,4 +1177,3 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     
     print("\nTemporal event summary:")
     print(temporal_events.to_string(index=False))
-print("=" * 76)
