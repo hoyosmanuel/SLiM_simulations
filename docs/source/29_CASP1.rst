@@ -6,7 +6,7 @@
 
 .. code-block:: bash
 
-  plot_tesis1_complete_9x3_logTE_export_summaries.py
+  plot_tesis1_complete_9x3_prevalent_origins_export_summaries.py
 
 .. code-block:: bash
 
@@ -20,14 +20,11 @@
   from matplotlib.patches import Patch
   
   BASE = Path("/lustre/scratch/mhoyosro/project1/SLIM/tesis1_output")
-  MERGED_DIR = BASE / "merged_with_highfreq_TE_counts"
+  MERGED_DIR = BASE / "merged_with_prevalent_TE_origins"
   COAL_FILE = BASE / "pair_coalescence_Ne_50gen_allreps.csv"
-  OUT_DIR = BASE / "figures_combined_complete"
+  OUT_DIR = BASE / "figures_combined_prevalent_origins"
   OUT_DIR.mkdir(parents=True, exist_ok=True)
-  OUT = OUT_DIR / "tesis1_complete_9x3_corrected"
-  
-  SUMMARY_DIR = OUT_DIR / "summary_tables"
-  SUMMARY_DIR.mkdir(parents=True, exist_ok=True)
+  OUT = OUT_DIR / "tesis1_complete_9x3_prevalent_origins"
   
   GEN_FINAL = 5000
   SPLIT = 1046
@@ -135,12 +132,14 @@
   
   def prepare_te(raw, rep, pop):
       """
-      Prepare TE summaries for one descendant-conditioned lineage.
+      Prepare TE-origin summaries for one descendant-conditioned lineage.
   
-      High-frequency TE-count columns ending in the destination population
-      (for example, *_TEs_p2) already reconstruct the complete p1 -> p2
-      trajectory. Therefore, the same destination-conditioned count columns
-      must be used on both sides of the split.
+      Columns ending in the destination population (for example, *_TEs_p2)
+      contain counts of TEs that are prevalent in that destination at
+      generation 5000, but each TE is placed only at its recorded ORIGIN_TICK.
+      The same destination-conditioned columns are therefore used on both
+      sides of the split, allowing origins in ancestral p1 and in the selected
+      descendant population to be represented in one continuous trajectory.
   
       The TE-to-neutral heterozygosity ratio is different: it describes the
       population that physically exists at each generation, so the ancestral
@@ -157,7 +156,7 @@
           part = raw.loc[mask, ["Generation", rc]].copy()
           part = part.rename(columns={rc: "ratio"})
   
-          # Corrected high-frequency counts: use the destination-conditioned
+          # Prevalent-TE origin counts: use the destination-conditioned
           # columns throughout the complete ancestral-to-descendant trajectory.
           for te in TE_CLASSES:
               needed = te_cols(pop, te)
@@ -208,7 +207,10 @@
       ax.set_xlim(GEN_FINAL, 0)
   
   demo_files = sorted(BASE.glob("tesis1_rep*.txt"), key=repnum)
-  merged_files = sorted(MERGED_DIR.glob("tesis1_rep*_merged.txt"), key=repnum)
+  merged_files = sorted(
+      MERGED_DIR.glob("tesis1_rep*_merged_prevalent_origins.txt"),
+      key=repnum,
+  )
   if len(demo_files) != NREP or len(merged_files) != NREP:
       raise RuntimeError(f"Expected {NREP} files; found demo={len(demo_files)}, merged={len(merged_files)}")
   demo_map = {repnum(p): p for p in demo_files}
@@ -271,55 +273,62 @@
       for cls in TE_CLASSES:
           S[pop][cls] = summarize(tp, "Generation_bin", cls)
   
-      # Export the exact summary tables used by the figure.
-      #
-      # The complete coalescence table retains every temporal bin, including
-      # bins supported by fewer than 10 finite replicate estimates. The
-      # supported table applies the same n >= 10 criterion used for plotting.
-      shannon_file = SUMMARY_DIR / f"S1_{pop}_shannon_summary.csv"
-      coalescence_complete_file = (
-          SUMMARY_DIR / f"S1_{pop}_coalescence_summary_complete.csv"
-      )
-      coalescence_supported_file = (
-          SUMMARY_DIR / f"S1_{pop}_coalescence_summary_supported.csv"
+      # Export the complete support diagnostic before masking the plotted curve.
+      diagnostic_file = OUT_DIR / f"tesis1_{pop}_coalescence_support_prevalent_origins.csv"
+      S[pop]["coal_s"].to_csv(diagnostic_file, index=False)
+      print(f"Coalescence diagnostic: {diagnostic_file}")
+  
+  
+  # =============================================================================
+  # EXPORT SUMMARY TABLES FOR THE GAM SYNCHRONY ANALYSIS
+  # =============================================================================
+  
+  SUMMARY_DIR = OUT_DIR / "summary_tables"
+  SUMMARY_DIR.mkdir(parents=True, exist_ok=True)
+  
+  for pop in POPS:
+      shannon_file = (
+          SUMMARY_DIR
+          / f"S1_{pop}_shannon_summary.csv"
       )
   
+      coalescence_file = (
+          SUMMARY_DIR
+          / f"S1_{pop}_coalescence_summary_supported.csv"
+      )
+  
+      # Shannon diversity calculated from prevalent-TE origin events
+      # within each 50-generation bin.
       S[pop]["shannon"].to_csv(
           shannon_file,
           index=False,
       )
   
-      S[pop]["coal_s"].to_csv(
-          coalescence_complete_file,
-          index=False,
-      )
-  
+      # Retain only coalescence bins supported by at least the minimum
+      # number of finite replicate estimates.
       coalescence_supported = S[pop]["coal_s"].copy()
-      supported = (
+  
+      coalescence_supported = coalescence_supported[
           coalescence_supported["n"]
           >= MIN_VALID_COALESCENCE_REPLICATES
-      )
-      coalescence_supported.loc[
-          ~supported,
-          ["median", "mean", "lo", "hi"],
-      ] = np.nan
-      coalescence_supported["supported"] = supported
+      ].copy()
   
       coalescence_supported.to_csv(
-          coalescence_supported_file,
+          coalescence_file,
           index=False,
       )
   
       print(f"Shannon summary: {shannon_file}")
-      print(f"Complete coalescence summary: {coalescence_complete_file}")
-      print(f"Supported coalescence summary: {coalescence_supported_file}")
+      print(f"Supported coalescence summary: {coalescence_file}")
+  
   
   census_ylim = max(1000, q(demo.census, .995) * 1.08)
   neh_ylim = max(500, q(demo.Ne_H, .995) * 1.08)
   coal_ylim = 600
-  # The TE panels use log10(events + 1), rather than a native logarithmic
-  # axis, because many bins contain zero events. This preserves zero-valued
-  # bins while keeping the same transformed Y scale for DNA, RNA, LTR, and SINE.
+  # The TE panels show the number of origin events within each 50-generation
+  # bin. A log10(events + 1) transformation is used because many bins contain
+  # zero origin events; this preserves zeros and keeps a common transformed
+  # Y scale for DNA, RNA, LTR, and SINE.
   te_raw_upper = max(
       S[p][c].hi.max()
       for p in POPS
@@ -453,11 +462,11 @@
       "Census size",
       "$N_e$ from neutral\nheterozygosity",
       "$N_e$ from pair\ncoalescence",
-      "DNA\nlog10(events + 1)",
-      "RNA\nlog10(events + 1)",
-      "LTR\nlog10(events + 1)",
-      "SINE\nlog10(events + 1)",
-      "Shannon diversity\nof TE composition",
+      "DNA origins\nlog10(events + 1)",
+      "RNA origins\nlog10(events + 1)",
+      "LTR origins\nlog10(events + 1)",
+      "SINE origins\nlog10(events + 1)",
+      "Shannon diversity\nof prevalent-TE origins",
       "TE-to-neutral\nheterozygosity ratio",
   ]
   for i, lab in enumerate(labels):
@@ -496,7 +505,7 @@
   
   fig.legend(handles=legend, loc="upper center", bbox_to_anchor=(.5,.995),
              ncol=8, frameon=False, fontsize=8.5)
-  fig.suptitle("Simulation 1: demographic history and high-frequency TE dynamics",
+  fig.suptitle("Simulation 1: demographic history and temporal origins of prevalent TEs",
                fontsize=15, fontweight="bold", y=1.015)
   fig.align_ylabels(axes[:,0])
   
@@ -504,8 +513,10 @@
       .5,
       .022,
       (
-          "Pair-coalescence summaries are shown only for time intervals where "
-          "at least 10% of replicate simulations (10 of 100) yielded finite estimates."
+          "TE panels count each TE once, in the 50-generation bin containing its ORIGIN_TICK, "
+          "provided that its carrier frequency at generation 5000 was at least 0.70. "
+          "Pair-coalescence summaries are shown only where at least 10% of replicates "
+          "(10 of 100) yielded finite estimates."
       ),
       ha="center",
       va="center",
