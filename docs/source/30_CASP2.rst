@@ -5,7 +5,8 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
 
 .. code-block:: bash
 
-    nano 02_compare_synchrony_DIV-COAL_S1_S2_with_GAM.py
+    cd /lustre/scratch/mhoyosro/project1/SLIM
+    nano 02_compare_synchrony_PREVALENT_ORIGINS_COAL_S1_S2_with_GAM_clean.py
 
 .. code-block:: SLIM
 
@@ -70,7 +71,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
             "summary_dir": (
                 SCRIPT_DIR
                 / "tesis1_output"
-                / "figures_combined_complete"
+                / "figures_combined_prevalent_origins"
                 / "summary_tables"
             ),
         },
@@ -79,7 +80,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
             "summary_dir": (
                 SCRIPT_DIR
                 / "tesis2_output"
-                / "figures_combined_complete"
+                / "figures_combined_prevalent_origins"
                 / "summary_tables"
             ),
         },
@@ -124,7 +125,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     
     OUTPUT_DIR = (
         SCRIPT_DIR
-        / "figures_synchrony_DIV-COAL_S1_S2_with_GAM"
+        / "figures_synchrony_PREVALENT_ORIGINS_COAL_S1_S2_with_GAM"
         / GAM_CONFIG_TAG
     )
     
@@ -919,7 +920,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     )
     
     figure.suptitle(
-        "GAM-smoothed temporal comparison of prevalent mobilome diversity "
+        "GAM-smoothed temporal comparison of prevalent-TE origin diversity "
         "and pair-coalescence history "
         f"(k Shannon = {N_SPLINES_SHANNON}; "
         f"k coalescence = {N_SPLINES_COALESCENCE})",
@@ -1012,7 +1013,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
         )
     
         axes[shannon_row, 0].set_ylabel(
-            "Shannon diversity",
+            "Shannon diversity of prevalent-TE origins",
             fontsize=9.5,
         )
     
@@ -1104,7 +1105,7 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     
     output_stem = (
         OUTPUT_DIR
-        / f"S1_S2_synchrony_DIV-COAL_with_GAM_{GAM_CONFIG_TAG}"
+        / f"S1_S2_synchrony_PREVALENT_ORIGINS_COAL_with_GAM_{GAM_CONFIG_TAG}"
     )
     
     png_file = output_stem.with_suffix(".png")
@@ -1139,4 +1140,4 @@ ESTE CóDIGO ES REIMPORTANTE MAL!!
     
     print("\nTemporal event summary:")
     print(temporal_events.to_string(index=False))
-    print("=" * 76)
+print("=" * 76)
